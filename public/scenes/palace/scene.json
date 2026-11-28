@@ -17,9 +17,9 @@
     "offset": 0
    }
   ],
-  "walkableCells": 256043,
+  "walkableCells": 255950,
   "water": true,
-  "roads": false
+  "roads": true
  },
  "labels": {
   "palace": "the Presidential Palace gate",
@@ -38,12 +38,12 @@
    "position": [
     9.5,
     0.0,
-    200.0
+    205.0
    ],
    "look": [
     9.5,
     0.0,
-    170.0
+    175.0
    ]
   },
   "garden": {
@@ -104,6 +104,6 @@
  "traffic": [],
  "transit": false,
  "trees": 293,
- "staticTriangles": 106737,
+ "staticTriangles": 110337,
  "provenance": "Terrain: Copernicus GLO-30 (DLR/Airbus, ESA). Buildings, lake and streets: OpenStreetMap contributors (ODbL). Architecture from Commons photographs; see research/palace/FACTS.md."
 }

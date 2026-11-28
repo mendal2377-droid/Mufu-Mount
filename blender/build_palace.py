@@ -37,7 +37,7 @@ F = A.feats
 PATCH = ((-330.0, 270.0), (-270.0, 260.0))
 AX = 9.5                                   # the axis: gate, great hall and Zichao Building line up at x ≈ 9.5
 Z = 0.0
-kit.PALETTE.update({'palace_stone': '#8F8D86', 'zichao_brick': '#C9A465', 'zichao_cream': '#EDE4CF',
+kit.PALETTE.update({'palace_stone': '#A8A190', 'zichao_brick': '#C9A465', 'zichao_cream': '#EDE4CF',
                     'courtyard_wall': '#B4AFA4', 'koi': '#E8763A'})
 
 
@@ -65,56 +65,178 @@ def collection(name, parent):
     return c
 
 
-def build_gate(coll, overhead):
-    """门楼: 30 x 8 m, 12.4 m; three round arches, eight columns in pairs, cornice, stepped attic.
-    The centre arch is a real passage: two solid piers, and everything above the opening goes in the
-    Overhead collection, which the walk-grid ray cast ignores (so the ground under it is walkable)."""
-    bm = bmesh.new()
-    y = -152.0
-    for sx in (-1, 1):
-        kit.add_box(bm, (AX + sx * 8.6, y, 4.6), (12.8, 8.0, 9.2), mi=0)       # piers either side of the passage
-    ob = bmesh.new()
-    kit.add_box(ob, (AX, y, 8.1), (4.4, 8.0, 2.2), mi=0)                      # over the passage
-    kit.add_box(ob, (AX, y, 9.6), (31.0, 8.8, 0.8), mi=0)                     # cornice
-    kit.add_box(ob, (AX, y, 10.6), (22.0, 7.0, 1.4), mi=0)                    # attic
-    kit.add_box(ob, (AX, y, 12.0), (11.0, 6.0, 1.4), mi=0)                    # stepped centre
-    # 總統府 in gold on the stone: the three characters themselves since 14 Nov (it was a gold bar),
-    # written right to left as on the gate (an assumption: no photograph in the repository settles it).
-    if not xw._plaque_text(overhead, Matrix.Translation((AX, y - 3.56, 10.6)), 'Gate inscription', text='\u5e9c\u7d71\u7e3d', size=1.25):
-        kit.add_box(ob, (AX, y - 3.52, 10.6), (7.0, 0.1, 0.9), mi=1)
-    # A capital and a base on each of the eight columns, and a dentil band under the cornice.
-    for dx in (-13.6, -11.6, -5.0, -3.0, 3.0, 5.0, 11.6, 13.6):
-        kit.add_box(ob, (AX + dx, y - 4.4, 8.75), (1.25, 1.25, 0.3), mi=0)
-        kit.add_box(ob, (AX + dx, y - 4.4, 8.45), (1.0, 1.0, 0.3), mi=0)
-    for k in range(38):
-        kit.add_box(ob, (AX - 14.8 + k * 0.8, y - 4.3, 9.05), (0.4, 0.3, 0.3), mi=0)
-    kit.mesh_object('Gate overhead', ob, overhead, ['palace_stone', 'gold'])
-    for dx, w, h in ((-8.4, 3.6, 6.2), (8.4, 3.6, 6.2)):
-        for s in (-1, 1):
-            kit.arch_panel(bm, (AX + dx, y + s * 4.02, 0.0), w, h, depth=0.4, mi=1, facing='+Y' if s > 0 else '-Y')
-    for dx in (-13.6, -11.6, -5.0, -3.0, 3.0, 5.0, 11.6, 13.6):
-        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.42, radius2=0.38, depth=8.2)
-        bmesh.ops.translate(bm, vec=(AX + dx, y - 4.4, 4.6), verts=c['verts'])
-        for f in {f for v in c['verts'] for f in v.link_faces}:
-            f.material_index = 0
-    for dx in (-13.6, -11.6, -5.0, -3.0, 3.0, 5.0, 11.6, 13.6):
-        kit.add_box(bm, (AX + dx, y - 4.4, 0.35), (1.2, 1.2, 0.7), mi=0)      # column bases
-    # Iron gates in the side arches (shut), bars and a rail: the centre arch stays the way in.
-    for dx in (-8.4, 8.4):
-        for k in range(9):
-            kit.add_box(bm, (AX + dx - 1.6 + k * 0.4, y - 4.3, 2.3), (0.07, 0.07, 4.6), mi=4)
-        for zz in (0.5, 2.6, 4.4):
-            kit.add_box(bm, (AX + dx, y - 4.3, zz), (3.4, 0.08, 0.1), mi=4)
-    c = bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.12, radius2=0.06, depth=9.0)  # flagpole
-    bmesh.ops.translate(bm, vec=(AX, y, 17.2), verts=c['verts'])
+def _cyl(bm, x, y, z0, z1, r0, r1=None, seg=16, mi=0):
+    """An upright cylinder (or cone) from z0 to z1."""
+    c = bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r0, radius2=r1 if r1 is not None else r0, depth=z1 - z0)
+    bmesh.ops.translate(bm, vec=(x, y, (z0 + z1) / 2), verts=c['verts'])
     for f in {f for v in c['verts'] for f in v.link_faces}:
-        f.material_index = 3
-    # The stone lions either side of the gate (photograph).
-    for s in (-1, 1):
-        kit.add_box(bm, (AX + s * 18.0, y - 6.0, 0.9), (1.4, 1.4, 1.8), mi=0)
-        kit.add_box(bm, (AX + s * 18.0, y - 6.0, 2.4), (0.9, 1.1, 1.3), mi=0)
+        f.material_index = mi
+
+
+def _ball(bm, center, r, mi=0, sub=1, scale=(1, 1, 1)):
+    c = bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(center) @ Matrix.Diagonal((*scale, 1)), verts=c['verts'])
+    for f in {f for v in c['verts'] for f in v.link_faces}:
+        f.material_index = mi
+
+
+def _lion(bm, x, y, mi, mirror=1):
+    """A seated stone lion on its plinth, facing the street (-Y): haunches, chest, mane, face,
+    forelegs, a ball under one paw (simplified; the photographs are not close enough for more)."""
+    kit.add_box(bm, (x, y, 0.55), (1.6, 2.1, 1.1), mi=mi)
+    kit.add_box(bm, (x, y, 1.18), (1.75, 2.25, 0.16), mi=mi)
+    kit.add_box(bm, (x, y + 0.4, 1.65), (1.15, 1.1, 0.8), mi=mi)            # haunches
+    _ball(bm, (x, y - 0.05, 2.05), 0.6, mi, scale=(0.85, 0.9, 1.15))       # chest
+    _ball(bm, (x, y - 0.3, 2.75), 0.62, mi, scale=(1.0, 0.85, 0.95))       # mane
+    kit.add_box(bm, (x, y - 0.82, 2.68), (0.6, 0.4, 0.55), mi=mi)          # face
+    kit.add_box(bm, (x, y - 1.02, 2.55), (0.34, 0.12, 0.22), mi=mi)        # muzzle
+    for sx in (-0.33, 0.33):
+        kit.add_box(bm, (x + sx, y - 0.55, 1.75), (0.26, 0.3, 1.0), mi=mi)  # forelegs
+        _ball(bm, (x + sx * 1.25, y - 0.15, 3.15), 0.13, mi)                # ears
+    _ball(bm, (x + mirror * 0.36, y - 0.78, 1.45), 0.2, mi)                 # the ball under a paw
+
+
+def build_gate(coll, overhead):
+    """门楼 (1929): 30 x 8 m, 12.4 m to the top of the attic (OSM way 321096461). From a frontal
+    photograph from Changjiang Road (Commons, "Main gate of the Presidential Palace, Nanjing 2.jpg",
+    2021, CC BY-SA 4.0), scaled to OSM's 30 m: three round arches, the middle one 4.8 m wide and
+    5.6 m high, the side ones 3.6 by 4.3 m, all closed by iron lattice; eight engaged columns in
+    pairs (at the ends and either side of the middle arch), 7.5 m with their capitals; architrave,
+    frieze and cornice to 8.8 m; an emblem panel over each side arch; a long attic 13 m wide with
+    總統府 in gold, and a smaller block over it to 12.2 m carrying the flagpole; stone lions.
+    The middle arch is the way in: its piers are solid, the stone over the passage and its vault go
+    in the Overhead collection (the walk grid's rays pass through it), and its lattice gates stand
+    folded back against the passage walls. Mouldings and the emblem are simplified; the back face
+    (not photographed) repeats the arches without the columns."""
+    bm, ob, vb = bmesh.new(), bmesh.new(), bmesh.new()
+    y = -152.0
+    D = 8.0                      # depth
+    fy = y - D / 2               # the street face
+    HW = 15.2                    # half the width
+    TOP = 7.55                   # top of the capitals, foot of the architrave
+    # The middle bay with its walkable arch, then the two side blocks.
+    oc.arched_wall(bm, ob, vb, Matrix.Translation((AX, y, 0.0)), 9.0, D, TOP, 4.8, 3.2, mi=0, mi_top=0)
+    for sx in (-1, 1):
+        kit.add_box(bm, (AX + sx * (4.5 + (HW - 4.5) / 2), y, TOP / 2), (HW - 4.5, D, TOP), mi=0)
+    # A ring of voussoirs and a keystone round the middle arch, front and back.
+    for face in (-1, 1):
+        for k in range(13):
+            a = math.pi * k / 12
+            R = Matrix.Translation((AX + 2.65 * math.cos(a), y + face * (D / 2 + 0.06), 3.2 + 2.65 * math.sin(a))) @ Matrix.Rotation(-a, 4, 'Y')
+            kit.add_box(ob, (0, 0, 0), (0.55, 0.12, 0.74), mi=0, matrix=R)   # wide enough to close the ring
+        kit.add_box(ob, (AX, y + face * (D / 2 + 0.1), 5.95), (0.62, 0.22, 0.9), mi=0)
+    # The side arches: a dark recess in a raised ring and a keystone; on the street side a lattice of
+    # iron bars inside the arch's outline.
+    for sx in (-1, 1):
+        cx = AX + sx * 9.0
+        for face in (-1, 1):
+            f = '+Y' if face > 0 else '-Y'
+            kit.arch_panel(bm, (cx, y + face * 4.0, 0.0), 4.3, 4.65, depth=0.24, mi=0, facing=f)
+            kit.arch_panel(bm, (cx, y + face * 4.06, 0.0), 3.6, 4.3, depth=0.24, mi=1, facing=f)
+            kit.add_box(bm, (cx, y + face * 4.14, 4.5), (0.5, 0.2, 0.75), mi=0)
+        r, spring = 1.8, 2.5
+        for k in range(12):
+            bx = -1.65 + k * 0.3
+            top = spring + math.sqrt(max(0.0, r * r - bx * bx)) - 0.05
+            kit.add_box(bm, (cx + bx, fy - 0.22, top / 2), (0.06, 0.06, top), mi=4)
+        for zz in (0.35, 1.2, 2.05, 2.9, 3.6):
+            half = r if zz <= spring else math.sqrt(max(0.0, r * r - (zz - spring) ** 2))
+            kit.add_box(bm, (cx, fy - 0.22, zz), (2 * half - 0.05, 0.06, 0.07), mi=4)
+        # The emblem over the arch: a framed panel with a round boss.
+        kit.add_box(bm, (cx, fy - 0.06, 5.95), (2.9, 0.12, 1.1), mi=0)
+        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=0.42, radius2=0.42, depth=0.16)
+        bmesh.ops.transform(bm, matrix=Matrix.Translation((cx, fy - 0.16, 5.95)) @ Matrix.Rotation(math.pi / 2, 4, 'X'), verts=c['verts'])
+    # The middle arch's lattice gates, folded back against the passage walls.
+    for sx in (-1, 1):
+        for k in range(8):
+            kit.add_box(bm, (AX + sx * 2.33, fy + 0.5 + k * 0.32, 1.7), (0.06, 0.06, 3.4), mi=4)
+        for zz in (0.3, 1.7, 3.3):
+            kit.add_box(bm, (AX + sx * 2.33, fy + 1.62, zz), (0.06, 2.3, 0.07), mi=4)
+    # Eight engaged columns (base, shaft, capital), and a plinth course along the foot of the face.
+    for dx in (-13.8, -12.6, -5.6, -4.4, 4.4, 5.6, 12.6, 13.8):
+        cx, cy = AX + dx, fy - 0.18
+        kit.add_box(bm, (cx, cy, 0.18), (1.12, 1.12, 0.36), mi=0)
+        _cyl(bm, cx, cy, 0.36, 0.62, 0.56, 0.48)
+        _cyl(bm, cx, cy, 0.62, 7.0, 0.44, 0.39)
+        _cyl(bm, cx, cy, 7.0, 7.22, 0.42, 0.52)
+        kit.add_box(bm, (cx, cy, 7.38), (1.12, 1.12, 0.32), mi=0)
+    for sx in (-1, 1):
+        kit.add_box(bm, (AX + sx * 9.85, fy - 0.05, 0.25), (10.7, 0.12, 0.5), mi=0)
+    # Architrave, frieze and cornice, standing forward over the columns' line; dentils under the
+    # cornice; a blocking course over the side blocks.
+    kit.add_box(ob, (AX, y - 0.32, 7.85), (2 * HW + 0.3, D + 0.65, 0.6), mi=0)
+    kit.add_box(ob, (AX, y - 0.28, 8.3), (2 * HW + 0.1, D + 0.55, 0.3), mi=0)
+    kit.add_box(ob, (AX, y - 0.38, 8.62), (2 * HW + 0.9, D + 1.2, 0.36), mi=0)
+    for k in range(40):
+        kit.add_box(ob, (AX - HW + 0.4 + k * 0.76, fy - 0.68, 8.4), (0.34, 0.25, 0.18), mi=0)
+    kit.add_box(ob, (AX, y, 9.05), (2 * HW - 0.4, D - 0.6, 0.5), mi=0)
+    # The attic: a long block with the characters, a smaller one over it, each capped.
+    kit.add_box(ob, (AX, y, 9.65), (13.2, 6.0, 1.6), mi=0)
+    kit.add_box(ob, (AX, y, 10.5), (13.6, 6.4, 0.18), mi=0)
+    kit.add_box(ob, (AX, y, 11.35), (6.6, 4.4, 1.7), mi=0)
+    kit.add_box(ob, (AX, y, 12.25), (7.0, 4.8, 0.2), mi=0)
+    # 總統府 in gold, read right to left: the photograph shows 府 on the left.
+    # Set one by one, 2.5 m apart, as wide apart as in the photograph (the plaque helper's own spacing
+    # bunched them into the middle of the attic).
+    for dx, ch in ((-2.5, '府'), (0.0, '統'), (2.5, '總')):
+        if not xw._plaque_text(overhead, Matrix.Translation((AX + dx, y - 3.03, 9.75)), 'Gate inscription', text=ch, size=2.1):
+            kit.add_box(ob, (AX + dx, y - 3.02, 9.75), (1.1, 0.1, 1.1), mi=2)
+    _cyl(ob, AX, y, 12.35, 21.0, 0.12, 0.05, seg=8, mi=3)                  # flagpole
     kit.PALETTE.setdefault('iron_gate', '#2E3336')
+    kit.mesh_object('Gate overhead', ob, overhead, ['palace_stone', 'opening', 'gold', 'granite', 'iron_gate'])
+    kit.mesh_object('Gate vault', vb, overhead, ['palace_stone'])
+    for sx in (-1, 1):
+        _lion(bm, AX + sx * 16.6, fy - 1.6, 3, mirror=sx)
     kit.mesh_object('Presidential Palace gate', bm, coll, ['palace_stone', 'opening', 'gold', 'granite', 'iron_gate'])
+    # The walls either side, from the gate's ends to the courtyard walls, with a tiled coping, and
+    # clipped evergreen shrubs in front of them (the photograph's left side; their number is ours).
+    wb = bmesh.new()
+    for sx in (-1, 1):
+        x0, x1 = AX + sx * HW, AX + sx * 32.5
+        kit.add_box(wb, ((x0 + x1) / 2, y - 1.0, 1.8), (abs(x1 - x0), 0.8, 3.6), mi=0)
+        kit.add_box(wb, ((x0 + x1) / 2, y - 1.0, 3.72), (abs(x1 - x0), 1.2, 0.24), mi=1)
+        for k in range(5):
+            _cyl(wb, AX + sx * (17.8 + k * 3.3), y - 2.6, 0.0, 2.5, 0.95, 0.85, seg=10, mi=2)
+            _ball(wb, (AX + sx * (17.8 + k * 3.3), y - 2.6, 2.5), 0.88, 2, 1, scale=(1, 1, 0.5))
+    kit.mesh_object('Gate side walls', wb, coll, ['courtyard_wall', 'tile_dark', 'hedge'])
+
+
+def _ribbon(bm, uv, pts, width, mi, lift):
+    """A strip along a polyline: UV u = metres along, v = metres across (centre 0), as the city's
+    roads (blender/build_core.py), so the web shader paints the lanes."""
+    left = ac.polyline_offset(pts, width / 2)
+    right = ac.polyline_offset(pts, -width / 2)
+    runs = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        runs.append(runs[-1] + math.dist(a, b))
+    vs = [(bm.verts.new((l.x, l.y, Z + lift)), bm.verts.new((r.x, r.y, Z + lift))) for l, r in zip(left, right)]
+    for i in range(1, len(vs)):
+        f = bm.faces.new((vs[i - 1][1], vs[i][1], vs[i][0], vs[i - 1][0]))
+        f.material_index = mi
+        for loop, (u, v) in zip(f.loops, ((runs[i - 1], -width / 2), (runs[i], -width / 2), (runs[i], width / 2), (runs[i - 1], width / 2))):
+            loop[uv].uv = (u, v)
+
+
+def build_street(coll):
+    """Changjiang Road 长江路 before the gate (OSM way 318198216, secondary; it maps no lanes or
+    width): a carriageway 20 m wide (two lanes each way and the cycle lanes: ours, from its look
+    in photographs) and a pavement either side. The gate stands back from the kerb behind its own
+    forecourt (OSM footway 532885964 runs from the kerb to the gate)."""
+    way = next(w for w in F['ways'] if w['id'] == 318198216)
+    pts = [tuple(p) for p in way['pts'] if PATCH[0][0] + 12 < p[0] < PATCH[0][1] - 12]
+    fine = []
+    for a, b in zip(pts, pts[1:]):
+        k = max(1, int(math.dist(a, b) / 10))
+        fine += [(a[0] + (b[0] - a[0]) * i / k, a[1] + (b[1] - a[1]) * i / k) for i in range(k)]
+    fine.append(pts[-1])
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new('UVMap')
+    # Lifts well clear of the plaza: 3 cm vanished in the export's quantisation and the two fought.
+    _ribbon(bm, uv, fine, 20.0, 0, 0.15)
+    for side in (-1, 1):
+        _ribbon(bm, uv, [(v.x, v.y) for v in ac.polyline_offset(fine, side * 12.5)], 5.0, 1, 0.3)
+    kit.PALETTE.update({'road_city': '#55585A', 'sidewalk': '#B3AC9E'})
+    kit.mesh_object('Changjiang Road', bm, coll, ['road_city', 'sidewalk'])
 
 
 def build_courts(coll):
@@ -245,6 +367,7 @@ def main():
     kit.PALETTE.setdefault('city_ground', '#A8A68C')
     ac.outer_apron('Terrain outer', c['Ground'], A, (PATCH,), lambda x, y: Z, material='city_ground')
     build_gate(c['Buildings'], c['Overhead'])
+    build_street(c['Ground'])
     build_courts(c['Buildings'])
     trees, boat = build_garden(c['Garden'], protos, c['Trees'])
     skip = {'大堂', '总统府门楼', '总统府文书局办公楼子超楼', '孙中山临时大总统办公室', '行政院北楼', '行政院南楼'}
@@ -260,8 +383,8 @@ def main():
                         lambda x, y: (x < -26 or x > 45) and not lake_mask.distance_ok(x, y, 0) is False and
                         not any(abs(x - bx) < 20 and abs(y - by_) < 20 for bx, by_ in ((15.5, 68.5), (-112, 2), (103, 36), (95, -5))),
                         zground)
-    # Markers: before the gate on Changjiang Road; the boat; the Zichao Building; a bench by the lake.
-    ac.add_point(c['Markers'], 'Spawn palace', (AX, -200.0, Z), (AX, -100.0, Z + 8))
+    # Markers: across Changjiang Road from the gate, where the photograph was taken; the boat; the Zichao Building; a bench by the lake.
+    ac.add_point(c['Markers'], 'Spawn palace', (AX, -205.0, Z), (AX, -152.0, Z + 7))
     ac.add_point(c['Markers'], 'Spawn garden', (boat[0] + 8, boat[1] - 12, Z), (boat[0], boat[1], Z + 2))
     ac.add_point(c['Markers'], 'Spawn zichao', (15.5, 20.0, Z), (15.5, 68.5, Z + 12))
     ac.add_point(c['Markers'], 'Seat garden-0', (boat[0] + 9, boat[1] + 4, Z), (boat[0], boat[1], Z + 1))
