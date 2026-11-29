@@ -2,10 +2,15 @@
 
     D:/soft/blender/blender.exe -b art-src/zhongshan.blend --python blender/export_web.py -- zhongshan
 
-Then compress (meshopt + quantisation):
+Then compress (meshopt + quantisation), or run the whole chain with tools/export-scene.sh:
 
     npx gltf-transform optimize public/scenes/zhongshan/static.raw.glb public/scenes/zhongshan/static.glb \
-        --compress meshopt --texture-compress false --simplify false --palette false
+        --compress meshopt --texture-compress false --simplify false --palette false \
+        --join-meshes false --prune-attributes false
+
+Both last flags matter: joining meshes lets quantisation run over a whole world's span (lettering
+broke into blocks, the bridge deck coarsened), and pruning drops the UVs the road and façade
+shaders draw from (Changjiang Road lost its lanes, 29 Nov 2026).
 
 Writes public/scenes/<id>/:
   static.raw.glb  architecture and ground, joined per collection so each material is one draw
@@ -74,6 +79,7 @@ SETTINGS = {
     },
     'palace': {
         'static': ('Ground', 'Water', 'Buildings', 'Overhead', 'Garden', 'City', 'Gates'),   # not 'Palace': the root's name
+        'uv': True,   # Changjiang Road's lanes are drawn from its UVs (blender/build_palace.py, build_street)
         'grids': [{'name': 'palace', 'x0': -325.0, 'x1': 265.0, 'y0': -265.0, 'y1': 255.0}],
         'title': 'The Presidential Palace',
         'zh': '总统府',
