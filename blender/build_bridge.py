@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import area_common as ac  # noqa: E402
 import kit  # noqa: E402
 import kit_oldcity as oc  # noqa: E402
+import core_xuanwu as xw  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_BLEND = ROOT / 'art-src' / 'bridge.blend'
@@ -253,8 +254,25 @@ def build_bridgehead(coll, sc, facing):
         for k in (-4.0, 0.0, 4.0):
             kit.add_box(bm, (sc + k, t + side * 4.2, ROAD + 11.0), (0.9, 0.5, 22.0), mi=2, matrix=MB)  # ribs
         kit.add_box(bm, (sc, t, ROAD + 22.9), (13.2, 9.2, 0.8), mi=2, matrix=MB)                    # cornice
+        # Over the cornice, as in the photograph: a set-back block with a railed balcony round it, a
+        # second cap, and the flags' plinth.
+        kit.add_box(bm, (sc, t, ROAD + 24.6), (9.0, 6.2, 2.6), mi=0, matrix=MB)
+        for ds, dt, ls, lt in ((0, 4.3, 12.6, 0.12), (0, -4.3, 12.6, 0.12), (6.3, 0, 0.12, 8.6), (-6.3, 0, 0.12, 8.6)):
+            kit.add_box(bm, (sc + ds, t + dt, ROAD + 24.0), (ls, lt, 0.1), mi=2, matrix=MB)
+        kit.add_box(bm, (sc, t, ROAD + 26.1), (10.4, 7.4, 0.5), mi=2, matrix=MB)
+        kit.add_box(bm, (sc, t, ROAD + 26.9), (6.0, 4.0, 1.2), mi=0, matrix=MB)
         for k, (fan, staff) in enumerate(((-0.32, 13.0), (0.0, 15.5), (0.32, 13.0))):
-            flag(bm, (sc + (k - 1) * 2.2, t, ROAD + 23.3), fan, side, staff, 3)
+            flag(bm, (sc + (k - 1) * 2.2, t, ROAD + 27.4), fan, side, staff, 3)
+        # The land face of each tower, from the ground to its top: a tall lattice of small windows (the
+        # stair's), on the base block below the deck and on the shaft above it. 0.3 m deep: the bridge's
+        # meshes span kilometres, and thinner panels would sink into the wall when quantised.
+        land = sc - facing * 20.0
+        for z in [zg + 2.5 + 1.25 * k for k in range(int((ROAD - zg - 4.0) / 1.25))]:
+            for c in range(4):
+                kit.add_box(bm, (land - facing * 0.12, t + (c - 1.5) * 0.8, z), (0.3, 0.5, 0.8), mi=1, matrix=MB)
+        for z in [ROAD + 1.5 + 1.25 * k for k in range(16)]:
+            for c in range(4):
+                kit.add_box(bm, (sc - facing * 6.12, t + (c - 1.5) * 0.8, z), (0.3, 0.5, 0.8), mi=1, matrix=MB)
         # Statue group on a balcony at deck level, on the river side of the tower.
         bs = sc + facing * 28.0
         kit.add_box(bm, (bs, side * 14.5, WALK - 0.4), (14.0, 9.0, 0.8), mi=2, matrix=MB)
@@ -262,6 +280,18 @@ def build_bridgehead(coll, sc, facing):
         for k, pose in enumerate(('rifle', 'raise', 'book', 'raise', 'rifle')):
             figure(bm, bs - 3.2 + k * 1.6, side * 15.0 + (0.4 if k % 2 else -0.4), WALK + 1.8, pose, 5)
     kit.mesh_object(f'Bridgehead {int(sc)}', bm, coll, ['tower_cream', 'opening', 'granite_shade', 'flag_red', 'pier_stone', 'statue_cream'])
+    # The south bridgehead's slogan, in red down the land face beside the lattice of the tower on the
+    # park's side: 全国各族人民的大团结万岁 ("Long live the great unity of the people of all
+    # nationalities"), from a photograph (Commons, "南京长江大桥南桥头堡 - panoramio.jpg"). The
+    # north bridgehead's own slogans are not in our photographs, so it has none. Its own red: in
+    # flag_red the optimiser would join it with the far bridgehead's flags, and quantisation over
+    # 1.7 km would break the strokes (as at Qixia).
+    if facing > 0:
+        kit.PALETTE.setdefault('slogan_red', '#C4301F')
+        land = sc - 20.0
+        for k, ch in enumerate('全国各族人民的大团结万岁'):
+            T = MB @ Matrix.Translation((land - 0.15, -17.0 - 3.4, ROAD - 3.2 - k * 2.25)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z')
+            xw._plaque_text(coll, T, 'Bridgehead slogan', text=ch, size=2.0, material='slogan_red')
     return zg
 
 
@@ -495,12 +525,14 @@ def main():
     _, blocks = ac.city_blocks('City blocks', c['City'], F['buildings'], zground,
                                lambda x, y: clear(x, y, 40) and not park_mask.at(x, y) and not sky.at(x, y) and not wet(x, y))
     kinds = ['broadleaf', 'broadleaf_sun', 'broadleaf_shade', 'cedar', 'willow']
-    trees = ac.scatter(protos, c['Trees'], rnd, kinds, 900, (patch[0][0], patch[0][1]), (patch[1][0], patch[1][1]),
+    # The park's trees come to within a few metres of the bridgehead block (they kept 75 m off, and the
+    # park round the tower stood bare: the owner's note 8). Their number and kinds are ours.
+    trees = ac.scatter(protos, c['Trees'], rnd, kinds, 1100, (patch[0][0], patch[0][1]), (patch[1][0], patch[1][1]),
                        lambda x, y: park_mask.at(x, y) and clear(x, y, 34) and off_path(x, y) and
-                       all(abs(ST(x, y)[0] - tc) > 75 or abs(ST(x, y)[1]) > 75 for tc in TOWERS), zground)
+                       all(abs(ST(x, y)[0] - tc) > 36 or abs(ST(x, y)[1]) > 42 for tc in TOWERS), zground)
     trees += ac.scatter(protos, c['Trees'], rnd, kinds, 1400, (patch[0][0], patch[0][1]), (patch[1][0], patch[1][1]),
                         lambda x, y: not wet(x, y) and clear(x, y, 36) and not park_mask.at(x, y) and off_path(x, y) and
-                        all(abs(ST(x, y)[0] - tc) > 75 or abs(ST(x, y)[1]) > 75 for tc in TOWERS), zground)
+                        all(abs(ST(x, y)[0] - tc) > 36 or abs(ST(x, y)[1]) > 42 for tc in TOWERS), zground)
 
     # Traffic: two trains on the lower deck, barges up and down the channel, cars both ways.
     rail_line = [(*P(rail_s[0], 0), rail_s[1]), (*P(-2.0, 0), RAIL), (*P(LENGTH + 2.0, 0), RAIL), (*P(rail_n[0], 0), rail_n[1])]

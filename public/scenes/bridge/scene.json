@@ -28,7 +28,7 @@
     "yaw": 2.6089525
    }
   ],
-  "walkableCells": 75146,
+  "walkableCells": 75138,
   "water": true,
   "roads": false
  },
@@ -3540,7 +3540,7 @@
   }
  ],
  "transit": false,
- "trees": 1630,
- "staticTriangles": 317859,
+ "trees": 1689,
+ "staticTriangles": 337835,
  "provenance": "Terrain: Copernicus GLO-30 (DLR/Airbus, ESA). Bridge outline, roads, railway, river, park and buildings: OpenStreetMap contributors (ODbL). Structure from published figures; see research/bridge/FACTS.md."
 }
