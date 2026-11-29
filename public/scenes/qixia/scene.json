@@ -26,8 +26,9 @@
     "offset": 92000
    }
   ],
-  "walkableCells": 205517,
-  "water": true
+  "walkableCells": 205420,
+  "water": true,
+  "roads": false
  },
  "labels": {
   "qixia": "Qixia Temple",
@@ -45,14 +46,14 @@
  "spawns": {
   "qixia": {
    "position": [
-    -95.0,
+    -84.0,
     16.0,
-    -40.0
+    -42.0
    ],
    "look": [
-    -65.002,
+    -54.0,
     16.0,
-    -40.387
+    -42.0
    ]
   },
   "pagoda": {
@@ -150,7 +151,8 @@
   }
  },
  "traffic": [],
+ "transit": false,
  "trees": 15688,
- "staticTriangles": 208350,
+ "staticTriangles": 231530,
  "provenance": "Terrain: Copernicus GLO-30 (DLR/Airbus, ESA). Temple halls, pond, paths and viewpoints: OpenStreetMap contributors (ODbL). Shapes from published figures and photographs; see research/qixia/FACTS.md."
 }

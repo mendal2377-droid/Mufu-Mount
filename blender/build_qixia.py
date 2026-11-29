@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import area_common as ac  # noqa: E402
 import kit  # noqa: E402
 import kit_oldcity as oc  # noqa: E402
+import core_xuanwu as xw  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_BLEND = ROOT / 'art-src' / 'qixia.blend'
@@ -203,6 +204,135 @@ def build_boardwalk(coll):
     return p3
 
 
+def build_mountain_gate(coll, overhead):
+    """山门, the temple's front gate on the compound's west wall, facing the Mingjing pond. From a
+    photograph (Commons, "Gate of Qixia Temple nanjing.jpg", 2009, CC BY-SA 3.0): a long red wall
+    under a grey tile roof with a pierced ridge, three round-arched doors in grey stone surrounds,
+    dark boards with gold characters: 棲霞古寺 (Ancient Qixia Temple) over the middle door,
+    千佛名藍 (the famous temple of the thousand Buddhas) on the left and 六朝勝跡 (a site of the Six
+    Dynasties) on the right, all read right to left; a drum stone either side of the middle door.
+    Its size (22 by 7 m, the wall 5.6 m) and the roof's height are ours. The middle door is the way
+    in: everything over it, the roof included, is in the Overhead collection."""
+    # Not quite the kit's gold (#D6A640): an identical material is merged into it by the optimiser.
+    kit.PALETTE.setdefault('board_gold', '#D8A843')
+    z = zground(COMPOUND[0][0], AXIS_Y)
+    M = Matrix.Translation((COMPOUND[0][0], AXIS_Y, z)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z')   # front: west
+    W, D, H = 22.0, 7.0, 5.6
+    bm, ob, vb = bmesh.new(), bmesh.new(), bmesh.new()
+    oc.arched_wall(bm, ob, vb, M, W, D, H, 2.6, 2.1, mi=0, mi_top=0)
+    for face in (-1, 1):
+        y = face * (D / 2)
+        # The middle door's stone surround (over the door: Overhead) and the side doors, shut.
+        for k in range(13):
+            a = math.pi * k / 12
+            R = M @ Matrix.Translation((1.55 * math.cos(a), y + face * 0.05, 2.1 + 1.55 * math.sin(a))) @ Matrix.Rotation(-a, 4, 'Y')
+            kit.add_box(ob, (0, 0, 0), (0.5, 0.12, 0.45), mi=1, matrix=R)
+        for sx in (-1, 1):
+            kit.add_box(bm, (sx * 1.55, y + face * 0.05, 1.05), (0.5, 0.12, 2.1), mi=1, matrix=M)
+            f = '+Y' if face > 0 else '-Y'
+            kit.arch_panel(bm, (sx * 6.6, y, 0.0), 3.1, 3.75, depth=0.22, mi=1, matrix=M, facing=f)
+            kit.arch_panel(bm, (sx * 6.6, y + face * 0.05, 0.0), 2.3, 3.35, depth=0.22, mi=2, matrix=M, facing=f)
+    # The boards: dark blue-black in grey frames, the characters gold.
+    # Sizes: the characters as large as the photograph's against the doors, so they read from the pond.
+    for cx, bw, text, size in ((0.0, 5.6, '寺古霞棲', 1.25), (-6.6, 4.4, '藍名佛千', 0.95), (6.6, 4.4, '跡勝朝六', 0.95)):
+        zc = 4.5 if cx == 0 else 4.25
+        kit.add_box(ob if cx == 0 else bm, (cx, -D / 2 - 0.08, zc), (bw + 0.3, 0.12, 1.5 if cx == 0 else 1.2), mi=1, matrix=M)
+        kit.add_box(ob if cx == 0 else bm, (cx, -D / 2 - 0.15, zc), (bw, 0.1, 1.25 if cx == 0 else 0.98), mi=3, matrix=M)
+        # A gold of their own: in plain 'gold' the export's optimiser joined them with the gold far off
+        # on the hills, and positions quantised across that span broke the strokes into blocks. And
+        # 12 cm proud of the board, clear of what quantisation is left.
+        xw._plaque_text(overhead, M @ Matrix.Translation((cx, -D / 2 - 0.32, zc)), 'Qixia gate board', text=text, size=size,
+                        material='board_gold')
+    # Drum stones either side of the middle door, and a stone step along the front.
+    for sx in (-1, 1):
+        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=0.62, radius2=0.62, depth=0.4)
+        bmesh.ops.transform(bm, matrix=M @ Matrix.Translation((sx * 2.3, -D / 2 - 0.5, 0.95)) @ Matrix.Rotation(math.pi / 2, 4, 'Y'), verts=c['verts'])
+        for fc in {fc for v in c['verts'] for fc in v.link_faces}:
+            fc.material_index = 1
+        kit.add_box(bm, (sx * 2.3, -D / 2 - 0.5, 0.17), (0.6, 0.7, 0.34), mi=1, matrix=M)
+    kit.add_box(bm, (0, -D / 2 - 1.2, 0.08), (W + 1.0, 2.4, 0.16), mi=1, matrix=M)
+    kit.PALETTE.setdefault('board_ink', '#26353D')
+    kit.mesh_object('Qixia gate', bm, coll, ['vermilion', 'granite_shade', 'opening', 'board_ink'])
+    kit.mesh_object('Qixia gate over', ob, overhead, ['vermilion', 'granite_shade', 'opening', 'board_ink'])
+    kit.mesh_object('Qixia gate vault', vb, overhead, ['vermilion'])
+    # Grey tile roof with a ridge and the pierced ridge band, and a beast at each ridge end.
+    r = kit.curved_roof('Qixia gate roof', overhead, (0, 0, 0), W / 2 + 1.4, D / 2 + 1.4, 2.6, lift=0.35, ridge_ratio=0.86,
+                        thickness=0.3, material='tile_dark', ridge_material='tile_dark')
+    r.matrix_world = M @ Matrix.Translation((0, 0, H)) @ r.matrix_world
+    rb = bmesh.new()
+    kit.add_box(rb, (0, 0, H + 2.75), (W * 0.86 + 1.2, 0.5, 0.55), mi=0, matrix=M)
+    for sx in (-1, 1):
+        kit.add_box(rb, (sx * (W * 0.43 + 0.8), 0, H + 3.25), (0.5, 0.45, 1.0), mi=0, matrix=M)
+    kit.mesh_object('Qixia gate ridge', rb, overhead, ['tile_dark'])
+
+
+def build_mingjing(coll):
+    """The Mingjing pond 明镜湖 before the gate (a photograph: Commons, "Qixia Temple.jpg"): a white
+    standing Guanyin on a stone base among rocks in the water, and a red hexagonal pavilion reached by
+    a flat bridge with railings. Their places on the pond, and their sizes, are ours."""
+    cx = sum(p[0] for p in pond) / len(pond)
+    cy = sum(p[1] for p in pond) / len(pond)
+    bm = bmesh.new()
+    gx, gy, wz = cx + 10.0, cy + 2.0, TZ - 0.6
+    # Rocks round the statue's base, then the base, the figure (robe, shoulders, head, halo).
+    for k in range(9):
+        a = k * 2.4
+        c = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=rnd.uniform(0.7, 1.3))
+        bmesh.ops.transform(bm, matrix=Matrix.Translation((gx + math.cos(a) * rnd.uniform(1.2, 3.2), gy + math.sin(a) * rnd.uniform(1.0, 2.6),
+                                                           wz + rnd.uniform(0.0, 0.6))) @ Matrix.Diagonal((1.3, 1.0, 0.7, 1)), verts=c['verts'])
+        for f in {f for v in c['verts'] for f in v.link_faces}:
+            f.material_index = 0
+    # A stone pedestal, a lotus throne, then the figure: a robe flaring to the feet, the upper body,
+    # rounded shoulders, hands at the waist holding a vase, the head under a hood-like veil. She faces
+    # east, to the path from the pond to the gate (ours).
+    oc.prism(bm, (gx, gy, wz), 1.4, 1.2, 8, mi=0)
+    oc.prism(bm, (gx, gy, wz + 1.2), 1.15, 0.25, 8, mi=1)
+    oc.prism(bm, (gx, gy, wz + 1.45), 0.95, 0.3, 12, mi=1)
+    s = wz + 1.75
+    for z0, z1, r0, r1 in ((s, s + 1.9, 0.78, 0.5), (s + 1.9, s + 2.6, 0.5, 0.44)):
+        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=14, radius1=r0, radius2=r1, depth=z1 - z0)
+        bmesh.ops.transform(bm, matrix=Matrix.Translation((gx, gy, (z0 + z1) / 2)) @ Matrix.Diagonal((0.75, 1.0, 1.0, 1)), verts=c['verts'])
+        for f in {f for v in c['verts'] for f in v.link_faces}:
+            f.material_index = 1
+    c = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.5)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation((gx, gy, s + 2.62)) @ Matrix.Diagonal((0.7, 1.15, 0.42, 1)), verts=c['verts'])
+    for f in {f for v in c['verts'] for f in v.link_faces}:
+        f.material_index = 1
+    kit.add_box(bm, (gx + 0.48, gy, s + 1.75), (0.3, 0.55, 0.32), mi=1)                 # hands
+    c = bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=0.12, radius2=0.06, depth=0.45)   # vase
+    bmesh.ops.translate(bm, vec=(gx + 0.62, gy, s + 2.05), verts=c['verts'])
+    for f in {f for v in c['verts'] for f in v.link_faces}:
+        f.material_index = 1
+    c = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.3)
+    bmesh.ops.translate(bm, vec=(gx + 0.04, gy, s + 3.0), verts=c['verts'])
+    for f in {f for v in c['verts'] for f in v.link_faces}:
+        f.material_index = 1
+    c = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.42, radius2=0.12, depth=0.75)   # veil
+    bmesh.ops.translate(bm, vec=(gx - 0.06, gy, s + 3.12), verts=c['verts'])
+    for f in {f for v in c['verts'] for f in v.link_faces}:
+        f.material_index = 1
+    kit.PALETTE.setdefault('guanyin_white', '#E9E6DC')
+    kit.mesh_object('Guanyin', bm, coll, ['cliff_rock', 'guanyin_white'])
+    # The pavilion stands in the water off the pond's north shore, the bridge running out to it.
+    north = max(pond, key=lambda p: p[1])
+    to_c = (Vector((cx, cy)) - Vector(north)).normalized()
+    pav = Vector(north) + to_c * 11.0
+    oc.pagoda('Mingjing pavilion', coll, (pav.x, pav.y, TZ - 0.9), levels=1, r0=2.6, r_top=2.6, level_h=3.0, sides=6,
+              walls='vermilion', trim='vermilion', roof='tile_dark', podium_r=3.2, spire=0.5)
+    br = bmesh.new()
+    a = Vector(north) - to_c * 3.0
+    L = (pav - a).length - 3.0
+    ang = math.atan2(to_c.y, to_c.x)
+    R = Matrix.Translation((a.x, a.y, TZ + 0.25)) @ Matrix.Rotation(ang, 4, 'Z')
+    kit.add_box(br, (L / 2, 0, 0), (L, 2.4, 0.3), mi=0, matrix=R)
+    for side in (-1, 1):
+        kit.add_box(br, (L / 2, side * 1.15, 0.6), (L, 0.1, 0.08), mi=1, matrix=R)
+        for k in range(int(L / 1.6) + 1):
+            kit.add_box(br, (k * 1.6, side * 1.15, 0.35), (0.1, 0.1, 0.7), mi=1, matrix=R)
+    kit.mesh_object('Mingjing bridge', br, coll, ['granite_shade', 'rail_red'])
+    return (gx, gy)
+
+
 def maple_prototypes(protos, coll):
     """maple_red: the maple prototype's shape with a deep-red crown (the web draws it by name)."""
     me = protos['maple_autumn'].data.copy()
@@ -220,12 +350,14 @@ def main():
     scene = bpy.context.scene
     root = bpy.data.collections.new('Qixia')
     scene.collection.children.link(root)
-    c = {n: collection(n, root) for n in ('Ground', 'Water', 'Temple', 'Hill', 'City', 'Gates', 'Trees', 'Prototypes', 'Markers')}
+    c = {n: collection(n, root) for n in ('Ground', 'Water', 'Temple', 'Overhead', 'Hill', 'City', 'Gates', 'Trees', 'Prototypes', 'Markers')}
     protos = maple_prototypes(oc.extra_prototypes(c['Prototypes'], kit.tree_prototypes(c['Prototypes'])), c['Prototypes'])
     patch = ((-420.0, 520.0), (-320.0, 660.0))
     ac.terrain_patch('Terrain qixia', c['Ground'], patch[0], patch[1], ground, ['forest_floor', 'paving', 'lawn', 'canal_stone'], step=4.0)
     ac.outer_apron('Terrain outer', c['Ground'], A, (patch,), lambda x, y: A.bare_at(x, y) - 7.0)
     build_temple(c['Temple'])
+    build_mountain_gate(c['Temple'], c['Overhead'])
+    guanyin = build_mingjing(c['Temple'])
     h = build_relic_pagoda(c['Temple'])
     build_cliff(c['Hill'])
     walk = build_boardwalk(c['Hill'])
@@ -263,7 +395,8 @@ def main():
                 trees += 1
 
     pk = c['Markers']
-    ac.add_point(pk, 'Spawn qixia', (-95.0, AXIS_Y - 2, zground(-95.0, AXIS_Y)), (60.0, AXIS_Y, TZ + 8))
+    # Before the mountain gate, the Mingjing pond behind.
+    ac.add_point(pk, 'Spawn qixia', (-84.0, AXIS_Y, zground(-84.0, AXIS_Y)), (COMPOUND[0][0], AXIS_Y, TZ + 4))
     sp = PAGODA + Vector((-26.0, 4.0))
     ac.add_point(pk, 'Spawn pagoda', (sp.x, sp.y, zground(sp.x, sp.y)), (PAGODA.x + 40, PAGODA.y + 10, zground(*PAGODA) + 9))
     m = walk[len(walk) // 3]

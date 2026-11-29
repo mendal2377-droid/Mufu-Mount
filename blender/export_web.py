@@ -134,7 +134,7 @@ SETTINGS = {
                       'balconies and air conditioners are drawn from photographs (assumed).',
     },
     'qixia': {
-        'static': ('Ground', 'Water', 'Temple', 'Hill', 'City', 'Gates'),
+        'static': ('Ground', 'Water', 'Temple', 'Overhead', 'Hill', 'City', 'Gates'),   # Overhead: over the gate's door
         # The temple, pagoda and cliff in the valley; the boardwalk up Tiger Hill.
         'grids': [{'name': 'temple', 'x0': -200.0, 'x1': 260.0, 'y0': -90.0, 'y1': 110.0},
                   {'name': 'hill', 'x0': 30.0, 'x1': 300.0, 'y0': 110.0, 'y1': 560.0}],

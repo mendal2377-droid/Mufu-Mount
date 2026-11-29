@@ -7,3 +7,8 @@
 ## As built (blender/build_qixia.py)
 
 Local frame: metres from the Qixia Temple polygon's centroid (OSM way 1243073749). The halls line up on y ≈ 42 and face west over the Mingjing pond. The relic pagoda is assumed at (150, −30), between the main hall and the Thousand Buddha Cliff; OSM does not map it. The cliff runs south-east of the temple, with the Great Buddha in a tall niche at its middle. The red boardwalk follows OSM path 586367837 up Tiger Hill to the Deyun pavilion and the Reading-the-Maples viewpoint (OSM nodes); its line between those points is assumed. The trees are an autumn mix: red maples (a new `maple_red` kind), orange maples, gold planes and a few cedars.
+
+## Mountain gate and Mingjing pond (29 November 2026)
+
+- **Mountain gate 山门:** a long red wall under a grey tile roof with a pierced ridge; three round-arched doors in grey stone surrounds; dark boards with gold characters, 棲霞古寺 over the middle door, 千佛名藍 and 六朝勝跡 over the side doors (all read right to left); drum stones by the middle door. Source: Commons, "Gate of Qixia Temple nanjing.jpg" (Farm, 2009, CC BY-SA 3.0). Its size (22 × 7 m, 5.6 m wall) is ours; it stands on the compound's west wall at the halls' axis.
+- **Mingjing pond 明镜湖:** a white standing Guanyin on a stone base among rocks in the water; a red hexagonal pavilion with a flat railed bridge. Source: Commons, "Qixia Temple.jpg". Their places on the pond and their sizes are ours.
