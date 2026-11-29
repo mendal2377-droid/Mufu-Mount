@@ -65,3 +65,26 @@ walk-in places and Tiny Nanjing gain it together; no new meshes, no new draw cal
   test-results/shots/weather-*.png; before and after: test-results/shots/n8/ and n8-after/.
 - **Not done:** the winter willows still keep their leaf strands; no snow on the walls' tops beyond
   what the upward faces take; the six places seen only from the air are unchanged.
+
+## Round 3 begun (28 and 29 November 2026): the weakest models, from photographs
+
+The owner chose models before people ("Models first").
+
+- **The Presidential Palace gate** (cf70c53), from a frontal Commons photograph scaled to OSM's 30 m:
+  three round arches with iron lattice (the middle one walked through), eight engaged columns in
+  pairs, entablature, emblem panels, the stepped attic with 總統府 as wide as in the photograph,
+  lions, side walls and shrubs, a warmer stone; Changjiang Road before it with its pavements, the
+  visitor landing across the road where the photograph was taken. Lanes and width are ours.
+- **Qixia Temple** (88dd891): the red mountain gate on the axis with its three boards (棲霞古寺,
+  千佛名藍, 六朝勝跡), drum stones and a walkable middle door; on the Mingjing pond a white Guanyin
+  and a red hexagonal pavilion with its bridge (research/qixia/FACTS.md).
+- **The south bridgehead** (569bd73): window lattices up the towers, the red slogan 全国各族人民的
+  大团结万岁, a stepped top under the flags; the park's trees now reach the bridgehead.
+- **Lesson:** gold or red lettering must have a material of its own. The optimiser joins every
+  primitive of one material across the scene, then quantises positions over that span, and across
+  kilometres the strokes break into blocks (Qixia's boards did).
+- **Checked:** tests/worlds-browser.mjs for each world, tests/atlas-browser.mjs, the unit tests.
+- **Not yet:** the city's own copy of the palace gate (Tiny Nanjing appends it from the palace
+  model) changes only with the next core build. Mufu's path railings come from Mufu's own walk
+  model, made from the owner's photographs and shared with the detailed Mufu walk; reshaping them
+  waits for the owner's word.
