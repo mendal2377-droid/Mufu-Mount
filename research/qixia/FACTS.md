@@ -12,3 +12,8 @@ Local frame: metres from the Qixia Temple polygon's centroid (OSM way 1243073749
 
 - **Mountain gate 山门:** a long red wall under a grey tile roof with a pierced ridge; three round-arched doors in grey stone surrounds; dark boards with gold characters, 棲霞古寺 over the middle door, 千佛名藍 and 六朝勝跡 over the side doors (all read right to left); drum stones by the middle door. Source: Commons, "Gate of Qixia Temple nanjing.jpg" (Farm, 2009, CC BY-SA 3.0). Its size (22 × 7 m, 5.6 m wall) is ours; it stands on the compound's west wall at the halls' axis.
 - **Mingjing pond 明镜湖:** a white standing Guanyin on a stone base among rocks in the water; a red hexagonal pavilion with a flat railed bridge. Source: Commons, "Qixia Temple.jpg". Their places on the pond and their sizes are ours.
+
+## The Pilu Hall and the courts (4 December 2026)
+
+- **Pilu Hall 毗盧寶殿:** double-eave grey tile roof with lifted corners, a red timber front with lattice doors and gold-painted columns, the gold board 毗盧寶殿 (read right to left), on a raised stone terrace with white balustrades and a broad stair. Source: Commons, "Pilu Hall Qixia Temple 2018.jpg". The terrace's height (1.4 m) and size are ours.
+- **The courts:** side halls along both sides, a bell tower and a drum tower in the first court, a bronze incense burner before the Pilu Hall: the usual plan of a Chinese Buddhist temple, placed and sized by us (no plan of Qixia's courts was found).

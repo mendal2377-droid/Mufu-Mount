@@ -101,11 +101,88 @@ def collection(name, parent):
     return c
 
 
-def build_temple(coll):
+PILU = 2                                     # HALLS index of the Pilu Hall 毗盧寶殿
+TERRACE = 1.4                                # its stone terrace (ours: the photograph shows about eight steps)
+SIDE_X = (0.0, 75.0, 150.0)                  # side halls along both courts (ours)
+
+
+def build_pilu_terrace(coll, overhead, x, w, d, z):
+    """The Pilu Hall's terrace, from a photograph (Commons, "Pilu Hall Qixia Temple 2018.jpg"): grey
+    stone under white balustrades, a broad stair up its west face, and the gold board 毗盧寶殿 (read
+    right to left) on the hall's front under the lower eave. Sizes are ours."""
+    kit.PALETTE.setdefault('marble_white', '#E6E2D6')
+    kit.PALETTE.setdefault('board_ink', '#26353D')
+    kit.PALETTE.setdefault('board_gold', '#D8A843')
+    bm = bmesh.new()
+    tx, ty = d + 10.0, w + 8.0
+    kit.add_box(bm, (x, AXIS_Y, z + TERRACE / 2 - 0.4), (tx, ty, TERRACE + 0.8), mi=0)
+    front, gap = x - tx / 2, 12.0
+    for i in range(6):                        # the stair, its treads 0.42 m deep
+        h = (i + 1) * TERRACE / 6
+        run = (6 - i) * 0.42
+        kit.add_box(bm, (front - run / 2, AXIS_Y, z + h / 2 - 0.2), (run, gap, h + 0.4), mi=0)
+    # White balustrade round the edge, open at the stair: posts every 2 m and a top rail.
+    edges = (((front, AXIS_Y - ty / 2), (front, AXIS_Y - gap / 2)), ((front, AXIS_Y + gap / 2), (front, AXIS_Y + ty / 2)),
+             ((front, AXIS_Y + ty / 2), (front + tx, AXIS_Y + ty / 2)), ((front, AXIS_Y - ty / 2), (front + tx, AXIS_Y - ty / 2)))
+    for a, b in edges:
+        a, b = Vector(a), Vector(b)
+        L = (b - a).length
+        ang = math.atan2(b.y - a.y, b.x - a.x)
+        R = Matrix.Translation((a.x, a.y, z + TERRACE)) @ Matrix.Rotation(ang, 4, 'Z')
+        kit.add_box(bm, (L / 2, 0, 0.95), (L, 0.22, 0.14), mi=1, matrix=R)
+        kit.add_box(bm, (L / 2, 0, 0.12), (L, 0.26, 0.24), mi=1, matrix=R)
+        for k in range(int(L / 2.0) + 1):
+            kit.add_box(bm, (min(k * 2.0, L), 0, 0.55), (0.24, 0.24, 1.1), mi=1, matrix=R)
+    # The board on the hall's front, and its characters (their own gold: see build_mountain_gate).
+    zb = z + TERRACE + 0.9 + 5.9
+    kit.add_box(bm, (x - d / 2 - 0.45, AXIS_Y, zb), (0.15, 7.4, 1.7), mi=2, matrix=None)
+    kit.add_box(bm, (x - d / 2 - 0.5, AXIS_Y, zb), (0.12, 6.8, 1.35), mi=3)
+    kit.mesh_object('Pilu terrace', bm, coll, ['granite_shade', 'marble_white', 'granite_shade', 'board_ink'])
+    xw._plaque_text(overhead, Matrix.Translation((x - d / 2 - 0.68, AXIS_Y, zb)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z'),
+                    'Pilu board', text='殿寶盧毗', size=1.3, material='board_gold')
+
+
+def build_courts(coll):
+    """What fills the courts between the halls (ours, from the temple's plan in travel guides: side
+    halls along both sides, a bell tower and a drum tower in the first court, an incense burner
+    before the Pilu Hall). Their sizes and places are ours."""
+    for sx in SIDE_X:
+        for side in (-1, 1):
+            y = AXIS_Y + side * 24.0
+            oc.hall(f'Qixia side hall {int(sx)}{side}', coll, (sx, y, zground(sx, y)), 18.0, 7.0, 4.0,
+                    walls='temple_ochre', roof='tile_dark', yaw=0.0 if side > 0 else math.pi, columns=True)
+    for side, name in ((1, 'Drum tower'), (-1, 'Bell tower')):
+        y = AXIS_Y + side * 18.0
+        oc.pagoda(f'Qixia {name.lower()}', coll, (25.0, y, zground(25.0, y)), levels=2, r0=3.2, r_top=3.0, level_h=3.4, sides=4,
+                  walls='temple_ochre', trim='vermilion', roof='tile_dark', podium_r=4.0, spire=0.6)
+    # A bronze incense burner on the axis before the Pilu Hall's stair.
+    x, (_, w, d, _) = HALLS[PILU][0], HALLS[PILU]
+    bx = x - (d + 10.0) / 2 - 2.5 - 6.0
+    z = zground(bx, AXIS_Y)
+    bm = bmesh.new()
+    for a in range(3):
+        ang = a * 2 * math.pi / 3
+        kit.add_box(bm, (bx + math.cos(ang) * 0.7, AXIS_Y + math.sin(ang) * 0.7, z + 0.4), (0.2, 0.2, 0.8), mi=0)
+    for z0, z1, r0, r1 in ((0.7, 1.6, 0.6, 1.0), (1.6, 1.8, 1.05, 1.05), (1.8, 2.5, 0.5, 0.45), (2.5, 2.8, 1.0, 0.9),
+                           (2.8, 3.5, 0.9, 0.15)):
+        c = bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=r0, radius2=r1, depth=z1 - z0)
+        bmesh.ops.translate(bm, vec=(bx, AXIS_Y, z + (z0 + z1) / 2), verts=c['verts'])
+        for f in {f for v in c['verts'] for f in v.link_faces}:
+            f.material_index = 0
+    kit.mesh_object('Incense burner', bm, coll, ['bronze'])
+
+
+def build_temple(coll, overhead):
     """The halls on the axis, facing west, with ochre compound walls and grey tile caps."""
     for k, (x, w, d, double) in enumerate(HALLS):
-        oc.hall(f'Qixia hall {k}', coll, (x, AXIS_Y, zground(x, AXIS_Y)), w, d, 6.5 if double else 5.0,
-                walls='temple_ochre', roof='tile_dark', yaw=-math.pi / 2, double=double)
+        z = zground(x, AXIS_Y)
+        if k == PILU:
+            # The Pilu Hall stands on its terrace, red-fronted as in the photograph.
+            build_pilu_terrace(coll, overhead, x, w, d, z)
+            z += TERRACE
+        oc.hall(f'Qixia hall {k}', coll, (x, AXIS_Y, z), w, d, 6.5 if double else 5.0,
+                walls='vermilion' if k == PILU else 'temple_ochre', roof='tile_dark', yaw=-math.pi / 2, double=double)
+    build_courts(coll)
     bm = bmesh.new()
     (x0, x1), (y0, y1) = COMPOUND
     for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, AXIS_Y + 6)), ((x0, AXIS_Y - 6), (x0, y0))):
@@ -355,7 +432,7 @@ def main():
     patch = ((-420.0, 520.0), (-320.0, 660.0))
     ac.terrain_patch('Terrain qixia', c['Ground'], patch[0], patch[1], ground, ['forest_floor', 'paving', 'lawn', 'canal_stone'], step=4.0)
     ac.outer_apron('Terrain outer', c['Ground'], A, (patch,), lambda x, y: A.bare_at(x, y) - 7.0)
-    build_temple(c['Temple'])
+    build_temple(c['Temple'], c['Overhead'])
     build_mountain_gate(c['Temple'], c['Overhead'])
     guanyin = build_mingjing(c['Temple'])
     h = build_relic_pagoda(c['Temple'])
@@ -390,7 +467,7 @@ def main():
     # Ginkgo-gold and maple-red round the temple courtyards.
     for x in range(-30, 200, 22):
         for y in (AXIS_Y - 24, AXIS_Y + 24):
-            if all(abs(x - hx) > hd / 2 + 5 for hx, _, hd, _ in HALLS):
+            if all(abs(x - hx) > hd / 2 + 5 for hx, _, hd, _ in HALLS) and all(abs(x - sx) > 12 for sx in SIDE_X) and abs(x - 25) > 6:
                 kit.place(protos['plane_autumn' if (x // 22) % 2 else 'maple_red'], c['Trees'], (x, y, zground(x, y)), rnd.uniform(0, 6.28), 0.7)
                 trees += 1
 

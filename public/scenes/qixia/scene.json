@@ -26,7 +26,7 @@
     "offset": 92000
    }
   ],
-  "walkableCells": 205420,
+  "walkableCells": 204066,
   "water": true,
   "roads": false
  },
@@ -152,7 +152,7 @@
  },
  "traffic": [],
  "transit": false,
- "trees": 15688,
- "staticTriangles": 231530,
+ "trees": 15682,
+ "staticTriangles": 266370,
  "provenance": "Terrain: Copernicus GLO-30 (DLR/Airbus, ESA). Temple halls, pond, paths and viewpoints: OpenStreetMap contributors (ODbL). Shapes from published figures and photographs; see research/qixia/FACTS.md."
 }
