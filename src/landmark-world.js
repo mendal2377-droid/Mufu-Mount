@@ -41,6 +41,9 @@ const PAINT = {
   // Skyline towers: painted floor bands and mullions, windows that light up at dusk.
   tower_glass: {mottle: .03, scale: .3, windows: 1}, tower_glass_dark: {mottle: .03, scale: .3, windows: 1},
   tower_stone: {mottle: .04, scale: .3, windows: .7}, city_glass: {mottle: .03, scale: .3, windows: 1},
+  // Mufu's path railings (the owner's photographs 041 and 060): grey concrete posts and rails, darker
+  // than the export's pale grey, streaked white where rain runs down them and grimy low down.
+  balustrade: {mottle: .1, scale: 2.2, tint: [.5, .51, .52], streaks: 1},
 };
 
 // The shared skyline (blender/build_skyline.py), fetched once and placed in every world by origin.
@@ -280,7 +283,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     const name = (src.name || 'granite').replace(/\.\d+$/, '');
     const key = (far ? 'far:' : '') + name;
     if (cache.has(key)) return cache.get(key);
-    const style = PAINT[name] || {mottle: .05, scale: .6};
+    const style = PAINT[name] || (/balustrade/i.test(name) ? PAINT.balustrade : null) || {mottle: .05, scale: .6};
     const mat = new THREE.MeshToonMaterial({color: src.color.clone(), gradientMap: bands, side: THREE.FrontSide});
     mat.name = name;
     if (far) mat.fog = false;
@@ -308,6 +311,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       s.uniforms.shoreTex = {value: sh.tex}; s.uniforms.shoreBox = {value: sh.box};
       s.uniforms.worldLotus = {value: name === 'lotus' ? 1 : 0}; s.uniforms.citySeason = shared.season || {value: 1};
       s.uniforms.worldWindows = {value: style.windows || 0};
+      s.uniforms.worldStreaks = {value: style.streaks || 0};
       s.uniforms.worldHard = {value: HARD_MATERIALS.has(name) || /asphalt|paving|flagstone|promenade/i.test(name) ? 1 : 0}; s.uniforms.worldLawn = {value: LAWN_MATERIALS[name] || 0};
       s.uniforms.cityWet = shared.wet || {value: 0}; s.uniforms.cityCover = shared.cover || shared.snow; s.uniforms.cityRain = shared.storm || {value: 0};
       s.uniforms.citySunset = shared.sunset || {value: 0}; s.uniforms.cityDawn = shared.dawn || {value: 0};
@@ -318,7 +322,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       s.uniforms.skyClip = {value: new THREE.Vector4(...(meta.skyline_clip || [1, -1, 1, -1]))};
       s.vertexShader = 'varying vec3 vWorldPos;varying float vUp;\n#ifdef FACADE_TOP\nattribute float wallTop;varying float vTop;\n#endif\n' + s.vertexShader.replace('#include <worldpos_vertex>',
         '#include <worldpos_vertex>\nvWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;vUp=normalize(mat3(modelMatrix)*objectNormal).y;\n#ifdef FACADE_TOP\nvTop=wallTop;\n#endif\n');
-      s.fragmentShader = 'uniform float worldOdd;uniform vec3 worldTint;uniform float citySnow,worldMottle,worldScale,worldJoints,cityTime,worldWater,worldWindows,citySunset,cityDawn,worldFar,worldFacade,worldRoad,worldWalk,cityNight,cityLit,cityShops,worldLotus,citySeason,worldHard,worldLawn,cityWet,cityCover,cityRain;uniform vec3 hazeColor;uniform vec2 worldCourses;uniform vec4 skyClip,shoreBox;uniform sampler2D shoreTex;varying vec3 vWorldPos;varying float vUp;\n#ifdef FACADE_TOP\nvarying float vTop;\n#endif\n' +
+      s.fragmentShader = 'uniform float worldOdd;uniform vec3 worldTint;uniform float citySnow,worldMottle,worldScale,worldJoints,cityTime,worldWater,worldWindows,citySunset,cityDawn,worldFar,worldFacade,worldRoad,worldWalk,cityNight,cityLit,cityShops,worldLotus,citySeason,worldHard,worldLawn,cityWet,cityCover,cityRain,worldStreaks;uniform vec3 hazeColor;uniform vec2 worldCourses;uniform vec4 skyClip,shoreBox;uniform sampler2D shoreTex;varying vec3 vWorldPos;varying float vUp;\n#ifdef FACADE_TOP\nvarying float vTop;\n#endif\n' +
         'float lwHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n' +
         'float lwNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lwHash(i),lwHash(i+vec2(1,0)),f.x),mix(lwHash(i+vec2(0,1)),lwHash(i+1.),f.x),f.y);}\n' +
         s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -351,6 +355,20 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
               vec3 oc=ob<.06?vec3(1.14,.98,.8):ob<.075?vec3(1.38,1.36,1.3):ob<.081?vec3(1.3,.8,.68):ob<.087?vec3(1.28,1.12,.7):vec3(1.);
               diffuseColor.rgb*=mix(vec3(1.),oc,seen*worldOdd);}
             diffuseColor.rgb*=1.+(lwNoise(vec2(run*.45,vWorldPos.y*.07))-.55)*.14*upright;
+          }
+          // Weathered concrete (Mufu's railings): on upright faces, pale streaks where rain runs down,
+          // darker grime in between; a faint grain along the rails; tops a little lighter.
+          if(worldStreaks>0.){
+            vec3 fn=normalize(cross(dFdx(vWorldPos),dFdy(vWorldPos)));
+            float upright=1.-smoothstep(.3,.6,abs(fn.y));
+            float run=dot(vWorldPos.xz,normalize(vec2(-fn.z,fn.x)+1e-5));
+            float streak=lwNoise(vec2(run*9.,vWorldPos.y*.8))*.7+lwNoise(vec2(run*23.,vWorldPos.y*1.7))*.3;
+            float grain=lwNoise(vec2(run*.6,vWorldPos.y*28.));
+            float fw=fwidth(run*9.);
+            float k=upright*(1.-smoothstep(.6,2.,fw));
+            diffuseColor.rgb*=mix(1.,.72+.55*smoothstep(.4,.85,streak),k);
+            diffuseColor.rgb*=1.-.06*grain*k;
+            diffuseColor.rgb*=1.+.1*smoothstep(.6,.95,vUp);
           }
           // Lawns through the year: Nanjing's park lawns are mostly warm-season grasses that go
           // straw-coloured from late autumn to early spring (an assumption from the grasses' habit; no
@@ -558,7 +576,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
           // Skyline haze: towers fade toward the sky colour with distance, never to nothing.
           if(worldFar>.5){float d=length(vViewPosition);gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor,smoothstep(800.,9000.,d)*.45);}`);
     };
-    mat.customProgramCacheKey = () => 'landmark-paint-v13' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
+    mat.customProgramCacheKey = () => 'landmark-paint-v14' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
     cache.set(name, mat);
     return mat;
   }

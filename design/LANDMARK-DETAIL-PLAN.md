@@ -106,3 +106,17 @@ The owner chose models before people ("Models first").
 - **Not yet:** the walkers are the city's plain capsule figures, crude up close (the owner noticed);
   a free (CC0) low-poly people set with walk cycles would read far better, but needs a download and
   the owner's go-ahead. Bao'en Temple's site has no mapped way, so no walkers there.
+
+## Mufu's path railings (4 December 2026)
+
+- **What they are:** the "pale weathered balustrade" of Mufu's own walk model (public/world, merged into
+  the city by blender/mufu_merge.py): 2,421 posts 0.2 x 1.1 x 0.2 m with caps, and rails. The shape
+  already matches the owner's photographs 041 and 060 (slim grey concrete posts, two rails). They
+  read as grey blocks because the third-person camera walks a metre or two beside them, and because
+  the export's colour was a flat pale grey.
+- **Changed, in the city only (src/landmark-world.js):** the railing material is painted as
+  weathered concrete: a mid grey (measured 139, 140, 132 in sun, against about 130 in the photos),
+  pale streaks down the upright faces where rain runs, a faint grain. The geometry and the material's
+  name are untouched, so the river terrace's rail opening (HANDOFF.md 4.5) still applies.
+- **Not changed:** the detailed Mufu walk (src/main.js), the owner's original, keeps its railing
+  as it was.
