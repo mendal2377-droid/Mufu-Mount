@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {density, PARK_DAY, STREET_DAY} from '../src/world-people.js';
+import {density, PARK_DAY, STREET_DAY, SITE_CAP} from '../src/world-people.js';
 import {boatsOut, PEAK_BOATS, AVERAGE_DAY} from '../src/xuanwu-boats.js';
 import {CALM} from '../src/world-traffic.js';
 
@@ -27,4 +27,23 @@ test('The walkers\' file: footways, pedestrian streets, paths and steps; Xuanwu\
   assert.deepEqual(data.kinds, ['footway', 'pedestrian', 'path', 'steps']);
   assert.ok(data.ways.length > 2000 && data.ways.filter(w => w[1]).length > 100);
   for (const [k, park, flat] of data.ways) assert.ok(k >= 0 && k < 4 && (park === 0 || park === 1) && flat.length >= 4 && flat.every(Number.isFinite));
+});
+
+test('Landmark sites: their own visitors over their own ways, capped, by their own day', () => {
+  const site = {visits: 8000, stay: 1.5, km: 4.8, day: 'park'};
+  const busiest = PARK_DAY.indexOf(1) + .5;
+  assert.ok(Math.abs(density('footway', 1, busiest, 0, site) - 8000 * 1.5 / PARK_DAY.reduce((a, b) => a + b, 0) / 4.8 * CALM.bike) < 1e-6);
+  assert.equal(density('footway', 1, busiest, 0, {...site, km: 0.05}), SITE_CAP * CALM.bike, 'a short way is capped');
+  assert.equal(density('footway', 1, busiest, 0, {...site, km: 0}), 0, 'a site with no way has no walkers');
+  const fuzi = {visits: 57000, stay: 2, km: 5.3, day: 'street'};
+  assert.ok(density('pedestrian', 1, 18.5, 0, fuzi) > density('pedestrian', 1, 10.5, 0, fuzi), 'Fuzimiao busiest in the evening');
+});
+
+test('Every landmark world has walkers\' ways and sites with their sources', () => {
+  for (const id of ['zhongshan', 'north', 'oldsouth', 'palace', 'bridge', 'niushou', 'qixia']) {
+    const data = JSON.parse(fs.readFileSync(`public/scenes/${id}/paths.json`, 'utf8'));
+    assert.ok(data.sites.length >= 1 && data.sites.every(s => s.name && s.visits > 0 && s.stay > 0 && s.source), id);
+    for (const [k, site, flat] of data.ways) assert.ok(k >= 0 && k < 4 && site >= 0 && site <= data.sites.length && flat.length >= 4 && flat.every(Number.isFinite), id);
+    assert.ok(data.ways.some(w => w[1] > 0), `${id}: some ways inside a site`);
+  }
 });

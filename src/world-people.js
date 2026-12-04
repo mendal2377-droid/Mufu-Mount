@@ -21,9 +21,19 @@ export const STREET_DAY = [.03, .02, .01, .01, .01, .03, .12, .35, .55, .5, .55,
 export const RADIUS = 300;
 const CAP = 4000, FADE = 2;
 
+// The landmark worlds' sites (public/scenes/<id>/paths.json, tools/world-paths.py): the most walkers a
+// kilometre of a site's ways carry at its busiest hour, before the calmer setting: ours, so a site
+// with little mapped way (Niushou's plaza) is not packed shoulder to shoulder.
+export const SITE_CAP = 900;
 const share = (day, hour) => { const h = ((hour - .5) % 24 + 24) % 24, i = Math.floor(h), f = h - i; return day[i] * (1 - f) + day[(i + 1) % 24] * f; };
-/** Walkers a kilometre on a way of this kind at this hour (as drawn: the owner's calmer street). */
-export function density(kind, park, hour, lakeKm) {
+/** Walkers a kilometre on a way of this kind at this hour (as drawn: the owner's calmer street). In a
+ *  landmark world, site is the way's site ({visits, stay, km, day}) or null for a street way. */
+export function density(kind, park, hour, lakeKm, site = null) {
+  if (site) {
+    if (!(site.km > 0)) return 0;
+    const day = site.day === 'street' ? STREET_DAY : PARK_DAY;
+    return Math.min(SITE_CAP, site.visits * site.stay / day.reduce((a, b) => a + b, 0) / site.km) * share(day, hour) * CALM.bike;
+  }
   if (park) return LAKE_VISITS * LAKE_STAY / PARK_DAY.reduce((a, b) => a + b, 0) / lakeKm * share(PARK_DAY, hour) * CALM.bike;
   return (STREET[kind] || 0) * share(STREET_DAY, hour) * CALM.bike;
 }
@@ -58,15 +68,17 @@ function personModel() {
 export async function createWorldPeople({world}) {
   const data = await fetch(`/scenes/${world.id}/paths.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
   if (!data) return null;
+  const sites = data.sites || null;   // the landmark worlds'; the city's file has none (park = Xuanwu Lake)
   const ways = data.ways.map(([k, park, flat], index) => {
     const pts = [];
     for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
-    return {kind: data.kinds[k], park, pts, cum, length: cum.at(-1), index, box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]};
+    return {kind: data.kinds[k], park, site: sites && park ? sites[park - 1] : null, pts, cum, length: cum.at(-1), index,
+      box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]};
   });
-  const lakeKm = ways.filter(w => w.park).reduce((a, w) => a + w.length, 0) / 1000;
+  const lakeKm = sites ? 0 : ways.filter(w => w.park).reduce((a, w) => a + w.length, 0) / 1000;
 
   const m = personModel(), toon = (vc = false) => new THREE.MeshToonMaterial({color: 0xffffff, gradientMap: world.bands || null, vertexColors: vc});
   const bodies = new THREE.InstancedMesh(m.body, toon(), CAP), heads = new THREE.InstancedMesh(m.head, toon(true), CAP);
@@ -108,7 +120,7 @@ export async function createWorldPeople({world}) {
       const r2 = RADIUS * RADIUS, bA = bodies.instanceMatrix.array, hA = heads.instanceMatrix.array, lA = legsL.instanceMatrix.array, rA = legsR.instanceMatrix.array;
       const bC = bodies.instanceColor.array, lC = legsL.instanceColor.array, rC = legsR.instanceColor.array;
       for (const w of near) {
-        const count = Math.round(density(w.kind, w.park, hour, lakeKm) * w.length / 1000 + hash(w.index, 3));
+        const count = Math.round(density(w.kind, w.park, hour, lakeKm, w.site) * w.length / 1000 + hash(w.index, 3));
         const width = w.kind === 'pedestrian' ? 5 : w.park ? 2.4 : 1.6, loop = w.length + 2 * FADE, seed = w.index * 7;
         for (let i = 0; i < count && n < CAP; i++) {
           const pace = 1.1 + .4 * hash(i, seed + 1), dir = hash(i, seed + 2) < .5 ? 1 : -1;

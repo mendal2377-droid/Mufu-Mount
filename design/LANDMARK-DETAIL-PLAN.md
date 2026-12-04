@@ -88,3 +88,21 @@ The owner chose models before people ("Models first").
   model) changes only with the next core build. Mufu's path railings come from Mufu's own walk
   model, made from the owner's photographs and shared with the detailed Mufu walk; reshaping them
   waits for the owner's word.
+
+## Round 2 built (4 December 2026): people on the landmark plazas
+
+- **Where:** each landmark world now has walkers' ways (public/scenes/<id>/paths.json, from
+  tools/world-paths.py): OSM's footways, pedestrian ways, paths and steps, plus straight strolls
+  between the world's own landing spots inside each site (ours), for plazas OSM maps no way across.
+- **How many:** each site's visitors a day x their stay, over the day's curve and the site's length
+  of way, drawn at the owner's calmer setting, at most 900 a km before it (ours). Published: Fuzimiao
+  2,299,000 and Laomendong 632,000 in the 8 days of National Day 2025 (yzwb.net); the Mausoleum's
+  record day of 230,000 (Golden Week 2012, sina). An ordinary day is taken as a fifth of a holiday
+  day (ours). Xuanwu's islands walk at the city's lake density (52,000 a day). Jiming, the palace,
+  the bridge park, Niushou, Qixia, Meiling, Xiaoling, Zhonghua Gate: figures ours (none found).
+  Fuzimiao and Laomendong are busiest in the evening; the rest as a park.
+- **Audit:** tests/world-people.test.js (site density, cap, every world's file and sources);
+  tests/people-browser.mjs (the city unchanged); shots test-results/shots/people/.
+- **Not yet:** the walkers are the city's plain capsule figures, crude up close (the owner noticed);
+  a free (CC0) low-poly people set with walk cycles would read far better, but needs a download and
+  the owner's go-ahead. Bao'en Temple's site has no mapped way, so no walkers there.
