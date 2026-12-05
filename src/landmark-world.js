@@ -1333,7 +1333,10 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     id, meta, scene, sky, seats, staticTriangles, treeTriangles, traveller, bands,   // bands: the toon shading steps, shared with what is added at runtime
     overview: false,     // set while this world is the home page's aerial view
     spawn(name = 'axis') {
-      const s = meta.spawns[name] || Object.values(meta.spawns)[0];
+      // A place can land at a point of its own, {at: [x, z], look: [x, z]} in this world's frame (src/nanjing.js
+      // WORLDS): the city world holds landmarks its exported spawns do not name (Yuejiang Tower, Mochou Lake).
+      const s = typeof name === 'object' ? {position: [name.at[0], surface(name.at[0], name.at[1]) ?? 0, name.at[1]], look: [name.look[0], 0, name.look[1]]}
+        : meta.spawns[name] || Object.values(meta.spawns)[0];
       // Off the carriageway: Gulou's and Xinjiekou's arrival points stood in the traffic (the owner,
       // 28 Nov). The nearest pavement or square within 40 m, still looking at the same sight.
       const [x, z] = offRoad(s.position[0], s.position[2], s.look);

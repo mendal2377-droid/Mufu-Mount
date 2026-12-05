@@ -120,3 +120,15 @@ The owner chose models before people ("Models first").
   name are untouched, so the river terrace's rail opening (HANDOFF.md 4.5) still applies.
 - **Not changed:** the detailed Mufu walk (src/main.js), the owner's original, keeps its railing
   as it was.
+
+## Places that were only views from the air (5 December 2026)
+
+Of the map's 18 places, six opened only as a view from the air. Four are in worlds already built,
+and now land there (src/nanjing.js WORLDS; a place may give its own landing point, at and look in
+the world's frame, src/landmark-world.js spawn()): Yuejiang Tower from the open hillside east of
+it; Mochou Lake on its willowed shore; Purple Mountain at Toutuo Ridge's stone gateway above the
+cable-car station, looking up at the viewing platform; Ming Xiaoling in the Zhongshan world. The
+spots were chosen by trying several and looking (a first one on the city wall's walk left the camera
+in the wall). The Nanjing Eye and the Third Yangtze Bridge lie beyond every world and stay views from
+the air. Audit: tests/atlas-browser.mjs, "walk in" (each lands on walkable ground; the card offers
+Go now).

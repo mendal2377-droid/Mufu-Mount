@@ -91,6 +91,20 @@ try {
     return { selected: m.city.selected?.id, open: document.querySelector("#atlas-map").open }; });
   check("go now", go.selected === "palace" && !go.open, JSON.stringify(go));
 
+  // --- walk in -------------------------------------------------------------------------------------
+  // Places a world already holds now land there (Yuejiang, Mochou, Purple Mountain in the city; Ming
+  // Xiaoling in the Zhongshan world), each on walkable ground; the Nanjing Eye stays a view from the air.
+  const walkIn = [];
+  for (const id of ["yuejiang", "mochou", "zijin", "xiaoling"]) {
+    await page.evaluate((id) => window.__mufu.city.enter(id), id);
+    await page.waitForFunction((id) => window.__mufu.city.selected?.id === id && window.__mufu.city.world?.body, id, { timeout: 600000 });
+    walkIn.push(await page.evaluate((id) => { const m = window.__mufu, w = m.city.world; m.step(10, 0.1);
+      const g = w.grid.height(w.body.x, w.body.z);
+      return { id, world: w.id, onGround: g != null && Math.abs(g - w.body.y) < 0.6, card: m.city.atlas.pick(id) }; }, id));
+  }
+  const eye = await page.evaluate(() => window.__mufu.city.atlas.pick("eye"));
+  check("walk in", walkIn.every((p) => p.onGround && p.card.includes("now")) && walkIn.filter((p) => p.world === "core").length === 3,
+    `${JSON.stringify(walkIn)}; the Nanjing Eye's card offers ${eye.join(", ")}`);
   check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 5)));
 } finally {
   await browser.close();

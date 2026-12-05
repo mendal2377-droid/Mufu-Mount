@@ -104,7 +104,15 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     zifeng:{world:'core',spawn:'gulou',weather:'sunset'},
     // Mufu Mountain merged into Tiny Nanjing at its real place, in at the hike's start. The menu's
     // "Detailed Mufu walk" keeps the original morning walk with its photographs.
-    mufu:{world:'core',spawn:'mufu',weather:'morning'}},worlds={};
+    mufu:{world:'core',spawn:'mufu',weather:'morning'},
+    // Places the city or Zhongshan world already holds, landed at points of their own (x, z in the world's
+    // frame): Yuejiang Tower from the open hillside east of it, Mochou Lake's willowed shore, Purple
+    // Mountain's Toutuo Ridge from above its cable-car station (blender/core_landmarks.py), Ming Xiaoling. The Nanjing Eye and the Third Yangtze Bridge
+    // lie beyond every world and stay views from the air.
+    yuejiang:{world:'core',spawn:{at:[-3880,-6009],look:[-4008,-6009]},weather:'morning'},
+    mochou:{world:'core',spawn:{at:[-2578,134],look:[-2500,400]},weather:'morning'},
+    zijin:{world:'core',spawn:{at:[5048,-3376],look:[5038,-3410]},weather:'morning'},
+    xiaoling:{world:'zhongshan',spawn:'xiaoling',weather:'morning'}},worlds={};
   let world=null,worldBounds=null,lastSeatHint=-10,lastLanternHint=-30,worldSkip=false,lastWeather={};
   // The home page opens on Tiny Nanjing (the 'core' world) seen from the air, once it has loaded;
   // until then, and if it fails, the illustrated atlas stands in. Pins sit on their true positions.
