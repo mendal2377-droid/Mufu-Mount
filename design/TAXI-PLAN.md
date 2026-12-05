@@ -83,3 +83,10 @@ All four pieces as above. What the browser audit taught, and the rules it led to
   metres ahead of the taxi at a junction, the taxi braking hard, the two overlapping for a few seconds.
   The ride check fails on such runs; it depends on which fare the dice give.
 
+- **5 Dec:** the ride check passed three runs in three (rides of 0.7, 2.1 and 1.6 km): nothing driven
+  into, no car through the taxi; grazes 27, 127 and 38, mostly a car or e-bike alongside the taxi
+  while it eases past at 2 m/s. Tried: cars at a junction yielding to a taxi coming up the lane they
+  would turn into (within its stopping distance plus 10 m). It made things worse (three runs in three
+  failed): the waiting cars stood in the junction box and the taxi drove through them, and waiting
+  e-bikes held the taxi for good. Reverted; a yield would need the waiting car to stop short of the
+  junction, which the lane model (vehicles carried across at a lane's end) does not have.
