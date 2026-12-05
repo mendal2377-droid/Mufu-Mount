@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
+import {loadFigures, STRIDE} from './people-figures.js';
 
 // People walking the city's footways, pedestrian streets, paths and steps (item 44, step 4, slice 2;
 // design/STREET-LIFE-PLAN.md). The ways are OSM's (public/scenes/core/paths.json, tools/street-ways.py).
@@ -19,7 +20,7 @@ const STREET = {footway: 40, pedestrian: 120, path: 10, steps: 10};
 export const PARK_DAY = [0, 0, 0, 0, 0, .02, .1, .25, .4, .55, .7, .85, .9, .85, .85, .9, 1, .95, .8, .6, .4, .25, .1, .03];
 export const STREET_DAY = [.03, .02, .01, .01, .01, .03, .12, .35, .55, .5, .55, .7, .8, .7, .65, .7, .8, .9, 1, .95, .8, .55, .3, .1];
 export const RADIUS = 300;
-const CAP = 4000, FADE = 2;
+const CAP = 4000, FADE = 2, FIG_R = 90;   // FIG_R: metres within which walkers are the walking figures
 
 // The landmark worlds' sites (public/scenes/<id>/paths.json, tools/world-paths.py): the most walkers a
 // kilometre of a site's ways carry at its busiest hour, before the calmer setting: ours, so a site
@@ -64,8 +65,9 @@ function personModel() {
   return {body, head, leg};
 }
 
-/** Load the walkers' ways and make the people for a world; null where there is no paths.json. */
-export async function createWorldPeople({world}) {
+/** Load the walkers' ways and make the people for a world; null where there is no paths.json. lite: the
+ *  shared uniform that is 1 on the Light quality, where the simple figures are kept (they cost less). */
+export async function createWorldPeople({world, lite = null}) {
   const data = await fetch(`/scenes/${world.id}/paths.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
   if (!data) return null;
   const sites = data.sites || null;   // the landmark worlds'; the city's file has none (park = Xuanwu Lake)
@@ -86,6 +88,12 @@ export async function createWorldPeople({world}) {
   for (const k of [bodies, legsL, legsR]) for (let i = 0; i < CAP; i++) k.setColorAt(i, new THREE.Color(0xffffff));
   const meshes = [bodies, heads, legsL, legsR];
   for (const k of meshes) { k.name = 'People'; k.frustumCulled = false; k.count = 0; k.castShadow = true; world.scene.add(k); }
+  // The walking figures (src/people-figures.js), loaded in the background: until they come, without them,
+  // or on the Light quality, the simple ones (waiting for them left the plazas empty at first).
+  let figures = null;
+  loadFigures({scene: world.scene, bands: world.bands}).then(f => { figures = f; people.figures = f; })
+    .catch(e => console.warn('People figures did not load', e));
+  const at = new Float32Array(CAP * 3);
   // Coats in the muted colours of a Nanjing street, a few bright; trousers dark, some light.
   const coats = [0x2f3a4f, 0x3a3a3e, 0x8a8f96, 0xd9d2c4, 0xf0eee8, 0x9a4036, 0x56755a, 0xc98a3a, 0x6f5a8a, 0xb85a7a];
   const trousers = [0x23283a, 0x2a2a2c, 0x3d4a66, 0x5a5048, 0xc9c0ae];
@@ -108,7 +116,7 @@ export async function createWorldPeople({world}) {
     arr[o + 8] = s * cw * sc; arr[o + 9] = -sn * sc; arr[o + 10] = c * cw * sc; arr[o + 11] = 0;
     arr[o + 12] = x + c * hx * sc; arr[o + 13] = y + .95 * sc; arr[o + 14] = z - s * hx * sc; arr[o + 15] = 1; };
   const people = {
-    ways, lakeKm, stats: {people: 0},
+    ways, lakeKm, stats: {people: 0}, figures: null,   // figures: once loaded, for the tests' line-up
     /** Each frame: t in seconds, the clock's hour, the camera's position. */
     update(t, hour, eye) {
       if (Math.hypot(eye.x - lastAt[0], eye.z - lastAt[1]) > 40) {
@@ -116,7 +124,9 @@ export async function createWorldPeople({world}) {
         near = ways.filter(w => w.box[0] - r < eye.x && w.box[2] + r > eye.x && w.box[1] - r < eye.z && w.box[3] + r > eye.z);
         lastAt = [eye.x, eye.z];
       }
-      let n = 0;
+      let n = 0, nc = 0, figs = 0;
+      const useFig = !!figures && !(lite?.value > .5);
+      if (figures) figures.begin();
       const r2 = RADIUS * RADIUS, bA = bodies.instanceMatrix.array, hA = heads.instanceMatrix.array, lA = legsL.instanceMatrix.array, rA = legsR.instanceMatrix.array;
       const bC = bodies.instanceColor.array, lC = legsL.instanceColor.array, rC = legsR.instanceColor.array;
       for (const w of near) {
@@ -139,20 +149,31 @@ export async function createWorldPeople({world}) {
           if (y == null) continue;
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.
           const sc = (.92 + .16 * hash(i, seed + 5)) * fade, swing = Math.sin(u / .7 * Math.PI) * .45;
-          put(bA, n, fz, fx, sc, x, y, z); put(hA, n, fz, fx, sc, x, y, z);
-          putLeg(lA, n, fz, fx, sc, x, y, z, -.09, swing); putLeg(rA, n, fz, fx, sc, x, y, z, .09, -swing);
-          const co = COATS[Math.floor(hash(i, seed + 6) * COATS.length)], tr = TROUSERS[Math.floor(hash(i, seed + 8) * TROUSERS.length)];
-          bC.set(co, n * 3); lC.set(tr, n * 3); rC.set(tr, n * 3);
+          // Within FIG_R a walking figure, chosen per walker, its step from the metres it has walked (one
+          // baked cycle a STRIDE); beyond it, and on the Light quality, the simple figure (1,500 triangles
+          // and a shadow each for 750 walkers at the lake would double the frame's triangles).
+          if (useFig && dx * dx + dz * dz < FIG_R * FIG_R &&
+              figures.put(Math.floor(hash(i, seed + 9) * figures.count), fz, fx, sc, x, y, z, u / STRIDE + hash(i, seed + 12), hash(i, seed + 10), hash(i, seed + 11))) {
+            figs++;
+          } else {
+            put(bA, nc, fz, fx, sc, x, y, z); put(hA, nc, fz, fx, sc, x, y, z);
+            putLeg(lA, nc, fz, fx, sc, x, y, z, -.09, swing); putLeg(rA, nc, fz, fx, sc, x, y, z, .09, -swing);
+            const co = COATS[Math.floor(hash(i, seed + 6) * COATS.length)], tr = TROUSERS[Math.floor(hash(i, seed + 8) * TROUSERS.length)];
+            bC.set(co, nc * 3); lC.set(tr, nc * 3); rC.set(tr, nc * 3);
+            nc++;
+          }
+          at[n * 3] = x; at[n * 3 + 1] = y; at[n * 3 + 2] = z;
           n++;
         }
       }
-      for (const k of meshes) { k.count = n; k.instanceMatrix.needsUpdate = true; if (k.instanceColor) k.instanceColor.needsUpdate = true; }
-      people.stats = {people: n};
+      for (const k of meshes) { k.count = nc; k.instanceMatrix.needsUpdate = true; if (k.instanceColor) k.instanceColor.needsUpdate = true; }
+      if (figures) figures.end(useFig);
+      people.stats = {people: n, figures: figs};
     },
     /** Where each drawn walker stands, for the audit (tests/people-browser.mjs). */
     positions() {
-      const out = [], p = new THREE.Vector3();
-      for (let i = 0; i < bodies.count; i++) { bodies.getMatrixAt(i, M); p.setFromMatrixPosition(M); out.push([p.x, p.y, p.z]); }
+      const out = [];
+      for (let i = 0; i < people.stats.people; i++) out.push([at[i * 3], at[i * 3 + 1], at[i * 3 + 2]]);
       return out;
     },
   };

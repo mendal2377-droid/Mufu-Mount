@@ -141,3 +141,18 @@ hanging twigs through the winter, bare and yellow-olive. Now four strands in ten
 (the share ours), in a yellow-olive (src/painted-trees.js willow.twigs; SEASONS willow's winter
 colour in src/landmark-world.js); they green first in spring. Checked by eye at the palace garden's
 lake in winter and spring (test-results/shots/stands-palace-*).
+
+## The walkers' figures (5–6 December 2026)
+
+The owner: the capsule figures were crude. Now, within 90 m of the visitor, walkers are ten everyday
+people from Quaternius's Ultimate Animated Character Pack (CC0 1.0; downloaded with the owner's
+go-ahead to E:/nanjing-geodata/downloads/quaternius-uacp): casual, older, suited and working men and
+women. tools/bake-people.py simplifies each from about 6,500 triangles to 1,500, fixes its triangles,
+and samples its Walk at 8 poses (public/scenes/people, 2.3 MB); src/people-figures.js draws each person
+as one instanced mesh whose vertex shader blends the poses by the walker's step (one cycle a 1.3 m
+stride, ours), its shadow in the same pose. The pack's skin is near-black (its game style): each
+walker gets one of five natural skin tones and a shirt shade (ours). Beyond 90 m, on the Light
+quality, and until the file arrives, the simple figures. Checked: tests/people-browser.mjs (walkers,
+walking, cost 4.2 and 5.9 ms median against 6), line-up and plaza shots (test-results/shots/figures).
+Not done: the figures' proportions are the pack's (large heads); walkers still shrink as they fade in
+at a way's end.

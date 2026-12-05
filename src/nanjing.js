@@ -162,7 +162,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     // Cars and e-bikes on the roads (src/world-traffic.js), loaded once; null where a world has no streets.json.
     if(w.traffic===undefined){w.traffic=null;createWorldTraffic({world:w}).then(tr=>{w.traffic=tr;});}
     // People on the footways, pedestrian streets and lake paths (src/world-people.js).
-    if(w.people===undefined){w.people=null;createWorldPeople({world:w}).then(p=>{w.people=p;});}
+    if(w.people===undefined){w.people=null;createWorldPeople({world:w,lite:shared.lite}).then(p=>{w.people=p;});}
     // Boats out on Xuanwu Lake (src/xuanwu-boats.js); null in a world without it.
     if(w.boats===undefined)w.boats=w.id==='core'?createXuanwuBoats({world:w}):null;
     // Birds: in the trees and on the ground round the walker, and Xuanwu Lake's winter flocks (src/world-birds.js).
