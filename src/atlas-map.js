@@ -154,23 +154,37 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
     }
     // The places: a disc with the kind's mark, the name beside it where it has room (the chosen place's
     // first, then the walk-in ones).
-    const taken = [], order = [...pins].sort((a, b) => (b.id === picked?.id) - (a.id === picked?.id) || walkIn(b.id) - walkIn(a.id));
-    for (const p of order) {
-      const X = sx(p.x), Z = sz(p.z), r = (picked?.id === p.id ? 15 : 12) * dpr;
-      if (X < -100 || Z < -40 || X > W + 100 || Z > H + 40) continue;
+    const order = [...pins].sort((a, b) => (b.id === picked?.id) - (a.id === picked?.id) || walkIn(b.id) - walkIn(a.id));
+    const shown = order.map(p => ({p, X: sx(p.x), Z: sz(p.z), r: (picked?.id === p.id ? 15 : 12) * dpr}))
+      .filter(({X, Z}) => !(X < -100 || Z < -40 || X > W + 100 || Z > H + 40));
+    // Every disc first, so no name is laid over another place's disc.
+    const taken = shown.map(({X, Z, r}) => [X - r, Z - r, X + r, Z + r]);
+    for (const {p, X, Z, r} of shown) {
       g2.fillStyle = picked?.id === p.id ? '#c9873a' : C.pin; g2.strokeStyle = '#f6efd9'; g2.lineWidth = 2.5 * dpr;
       g2.beginPath(); g2.arc(X, Z, r, 0, Math.PI * 2); g2.fill(); g2.stroke();
       g2.fillStyle = '#f6efd9'; g2.textAlign = 'center'; g2.font = `700 ${12 * dpr}px system-ui, sans-serif`; g2.fillText(ICON[p.kind] || '◇', X, Z + .5 * dpr);
-      // The English name first and larger, the Chinese beside it beneath (the owner reads English first).
-      g2.textAlign = 'left'; g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`;
-      const label = p.name, zh = p.zh;
-      const tw = Math.max(g2.measureText(label).width, (g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`, g2.measureText(zh).width));
-      const box = [X - r, Z - 14 * dpr, X + r + tw + 13 * dpr, Z + 14 * dpr];
-      if (taken.some(q => box[0] < q[2] && q[0] < box[2] && box[1] < q[3] && q[1] < box[3])) continue;
-      taken.push(box);
-      g2.fillStyle = '#f6efd9e6'; g2.fillRect(X + r + 3 * dpr, Z - 14 * dpr, tw + 10 * dpr, 28 * dpr);
-      g2.fillStyle = C.ink; g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`; g2.fillText(label, X + r + 8 * dpr, Z - 5 * dpr);
-      g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`; g2.fillText(zh, X + r + 8 * dpr, Z + 8 * dpr);
+    }
+    // Then the names: the English first and larger, the Chinese beneath it (the owner reads English
+    // first). Where the right of the disc is taken, the left, above or below; where none has room, the
+    // English alone on one line; only then no name (at the whole-city scale the centre's places sat
+    // nameless, 28 Nov).
+    const hits = b => taken.some(q => b[0] < q[2] && q[0] < b[2] && b[1] < q[3] && q[1] < b[3]);
+    for (const {p, X, Z, r} of shown) {
+      g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`;
+      const ew = g2.measureText(p.name).width;
+      const tw = Math.max(ew, (g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`, g2.measureText(p.zh).width));
+      const placed = [true, false].flatMap(two => {
+        const w = (two ? tw : ew) + 10 * dpr, h = (two ? 28 : 17) * dpr, gap = 3 * dpr;
+        return [[X + r + gap, Z - h / 2], [X - r - gap - w, Z - h / 2], [X - w / 2, Z - r - gap - h], [X - w / 2, Z + r + gap]]
+          .map(([x, y]) => ({two, box: [x, y, x + w, y + h]}));
+      }).find(c => !hits(c.box));
+      if (!placed) continue;
+      const [x0, y0, x1, y1] = placed.box;
+      taken.push(placed.box);
+      g2.textAlign = 'left'; g2.fillStyle = '#f6efd9e6'; g2.fillRect(x0, y0, x1 - x0, y1 - y0);
+      g2.fillStyle = C.ink; g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`;
+      g2.fillText(p.name, x0 + 5 * dpr, placed.two ? y0 + 9 * dpr : y0 + (y1 - y0) / 2 + .5 * dpr);
+      if (placed.two) { g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`; g2.fillText(p.zh, x0 + 5 * dpr, y0 + 22 * dpr); }
     }
     // You are here.
     if (c.inCity && c.body) {

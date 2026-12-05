@@ -68,6 +68,7 @@ or an entrance you must find first.
 - **Audit:** tests/atlas-browser.mjs (home, keys, metro, route, stops, go now); tests/atlas-map.test.js
   (the frame, metro rides and changes, nearest station); tests/city-browser.mjs and
   tests/city-game-browser.mjs now go through the map.
+- **Labels (5 Dec):** a name that has no room to the right of its disc now tries the left, above and below, then the English alone, before it is left off; at the whole-city scale 13 of the 18 places are named (9 before), the rest within a zoom step. No name is laid over another place's disc.
 - **Not yet:** labels crowd at the whole-city scale (some pins in the centre show without a name until
   you zoom in); the bus lines are not routed by the card, only shown as stops.
 
