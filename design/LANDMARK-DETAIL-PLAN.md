@@ -132,3 +132,12 @@ spots were chosen by trying several and looking (a first one on the city wall's 
 in the wall). The Nanjing Eye and the Third Yangtze Bridge lie beyond every world and stay views from
 the air. Audit: tests/atlas-browser.mjs, "walk in" (each lands on walkable ground; the card offers
 Go now).
+
+## Winter willows (5 December 2026)
+
+The willows were deciduous like any broadleaf: in winter every strand fell and they all but vanished
+from the lakes (the palace garden's ring of willows went to bare forks). A weeping willow keeps its
+hanging twigs through the winter, bare and yellow-olive. Now four strands in ten stay in winter
+(the share ours), in a yellow-olive (src/painted-trees.js willow.twigs; SEASONS willow's winter
+colour in src/landmark-world.js); they green first in spring. Checked by eye at the palace garden's
+lake in winter and spring (test-results/shots/stands-palace-*).

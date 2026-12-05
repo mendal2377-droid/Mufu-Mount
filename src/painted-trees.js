@@ -387,7 +387,9 @@ const SPECIES = {
   broadleaf: BROADLEAF, broadleaf_sun: BROADLEAF, broadleaf_shade: {...BROADLEAF, deciduous: false},
   maple_red: {...BROADLEAF, leaf: palmate, leafScale: .7, bark: 'dark', crown: ['dome', {cy: .62, ry: .34, rx: 1.15}]},
   maple_autumn: {...BROADLEAF, leaf: palmate, leafScale: .7, bark: 'dark', crown: ['dome', {cy: .62, ry: .34, rx: 1.15}]},
-  willow: {branch: 'weeping', crown: ['hang'], leaf: strand, stretch: 2.6, bark: 'brown', deciduous: true, cards: 150, size: .5, aspect: 2.6},
+  // A weeping willow keeps its hanging twigs through the winter, bare and yellow-olive (twigs: the share of
+  // strands left standing in winter, ours), and is the first tree to green in spring.
+  willow: {branch: 'weeping', crown: ['hang'], leaf: strand, stretch: 2.6, bark: 'brown', deciduous: true, twigs: .4, cards: 150, size: .5, aspect: 2.6},
   // Late February: plum blossom on bare branches, the city's flower (People's Daily 2022).
   plum: {branch: 'twisted', crown: ['tips', {spread: .8}], leaf: oval, leafScale: .7, bark: 'dark', deciduous: true, cards: 90, size: .45,
     flowers: ['#e86a8a', '#f08aa4', '#d9506f'], bloom: [3.45, 4.1]},
@@ -458,14 +460,14 @@ function leafMaterial(kind, sp, bands, shared, plan, base, map) {
           diffuseColor.rgb=mix(ca,cb,sf)*(.55+.75*lum)*vShade*leafGain;
           ${sp.deciduous ? `// Late autumn into winter the crown thins card by card, back in spring.
           float bare=smoothstep(2.55,2.95,s4)*(1.-smoothstep(3.75,3.98,s4));
-          if(vSeed<bare*1.02)discard;` : ''}
+          if(vSeed<bare*${(1.02 - (sp.twigs || 0)).toFixed(2)})discard;` : ''}
         } else {
           // Blossom: its own painted colours, a little shaded with depth.
           diffuseColor.rgb*=mix(.85,1.05,vShade);
         }
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.92,.94,.95),citySnow*.5*smoothstep(.2,.9,lum));`);
   };
-  m.customProgramCacheKey = () => 'painted-leaves-v6-' + kind;
+  m.customProgramCacheKey = () => 'painted-leaves-v7-' + kind;
   return m;
 }
 

@@ -95,7 +95,7 @@ const SEASONS = {
   broadleaf: BROAD, broadleaf_sun: BROAD, broadleaf_shade: BROAD, plane_autumn: {year: ['#A4CB5C', '#86A84A', '#E2B233', '#9A8E7E']},
   far: {year: ['#7DA34A', null, '#B98A3A', '#8E8676'], fall: ['#A86A34', '#8E9A44', '#C2993C']},
   maple_autumn: {year: ['#A8C860', '#5E9E3E', null, '#8E7E72']}, maple_red: {year: ['#A8C860', '#5E9E3E', null, '#8E7E72']},
-  cherry: {year: ['#F2B8C6', '#6E9E46', '#D9783A', '#8E7E72']}, willow: {year: ['#B8D86A', null, '#C9B84A', '#A79A70']},
+  cherry: {year: ['#F2B8C6', '#6E9E46', '#D9783A', '#8E7E72']}, willow: {year: ['#B8D86A', null, '#C9B84A', '#B3A35C']},
   cedar: {year: [null, null, null, '#36513A']}, cypress: {year: [null, null, null, '#36513A']},
   // Lotus (research/xuanwu/FACTS.md): new leaves in spring, flowers June to August, seed heads in
   // autumn, brown stalks in winter.
