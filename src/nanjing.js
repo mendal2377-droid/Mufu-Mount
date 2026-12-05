@@ -394,8 +394,8 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const board=picked=>api.interactWith({...near,picked});
     const lines=world.transit.linesAt(near.stop).map(o=>[`${o.line.en} → ${o.end.en}`,busMin(o.eta),()=>{
       const ahead=world.transit.stopsAhead(o.line,o.run,near.stop);
-      busList(`${o.line.en} → ${o.end.en} · Where to get off?`,[['Decide on the bus','F on board',()=>board({line:o.line})],
-        ...ahead.map(a=>[stopName(a.stop),busMin(a.seconds),()=>board({line:o.line,dest:a.stop})])]);}]);
+      busList(`${o.line.en} → ${o.end.en} · Where to get off?`,[['Decide on the bus','F on board',()=>board({line:o.line,run:o.run})],
+        ...ahead.map(a=>[stopName(a.stop),busMin(a.seconds),()=>board({line:o.line,run:o.run,dest:a.stop})])]);}]);
     if(lines.length>1)lines.push(['Whichever comes first','',()=>board({line:null})]);
     busList(stopName(near.stop),lines);}
   const busOff=stop=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');toast(`Off at ${stopName(stop)} · WASD walk`);};
@@ -619,7 +619,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
           // Where it is heading: the line's last stop on this run.
           const end=b.run===0?b.line.stops[b.line.stops.length-1]:b.line.stops[0];
           const dest=near.picked?.dest;if(dest)world.rideTo(dest,busOff);
-          toast(`Aboard ${b.line.en} → ${end.en} · ${dest?`getting off at ${dest.en}`:'F to choose where to get off'} · V for a window seat`);},near.picked?.line||null);
+          toast(`Aboard ${b.line.en} → ${end.en} · ${dest?`getting off at ${dest.en}`:'F to choose where to get off'} · V for a window seat`);},near.picked?.line||null,near.picked?.run??null);
         toast(d==null?`Waiting at ${near.stop.en}…`:`Waiting at ${near.stop.en} · the bus is about ${Math.max(5,Math.round(d/5/5)*5)} s away · move to stop waiting`);return;}
       if(near?.kind==='metro'){openMetro(near);return;}
       // The pleasure-boat dock: sail the river and come back here.

@@ -1397,13 +1397,13 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     // Bus and metro (src/transit.js): what is near, and the rides. Messages come back through
     // the callbacks for the toast.
     nearestTransit(radius = 6) { return transit?.nearest(body.x, body.z, radius) || null; },
-    waitForBus(stop, boarded, line = null) {
+    waitForBus(stop, boarded, line = null, run = null) {
       // At the terminus everyone gets off: onto the stop's pavement, and the page is told (world.onAlight).
       transit.setAlight((st, last, line) => {
         body.set(st.spot[0], heightAt(st.spot[0], st.spot[1]) ?? body.y, st.spot[1]); mode = 'walk';
         world.onAlight?.(st, last, line);
       });
-      return transit.waitAt(stop, b => { seated = null; boarded(b); }, line);
+      return transit.waitAt(stop, b => { seated = null; boarded(b); }, line, run);
     },
     getOffBus(off) {
       transit.requestStop(stop => {

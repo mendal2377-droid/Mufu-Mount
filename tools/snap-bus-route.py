@@ -35,7 +35,7 @@ def cell(x, y):
 
 
 def road_near(x, y, r_max=45.0):
-    """(distance, height) of the nearest road cell within r_max, or None."""
+    """(distance, height, x, y) of the nearest road cell within r_max, or None."""
     r = 0.0
     while r <= r_max:
         n = max(1, int(2 * math.pi * r / 1.5))
@@ -43,7 +43,7 @@ def road_near(x, y, r_max=45.0):
             a = 2 * math.pi * k / n
             c = cell(x + math.cos(a) * r, y + math.sin(a) * r)
             if c and c[1]:
-                return r, c[0]
+                return r, c[0], x + math.cos(a) * r, y + math.sin(a) * r
         r += 1.5
     return None
 
@@ -62,12 +62,17 @@ def main(line_id):
             built.append(pts)
     segs = [(a, b) for pts in built for a, b in zip(pts, pts[1:])]
 
-    def project(x, y):
+    def project(x, y, ux, uy):
+        """The nearest point of a built way running the bus's way (within 35 degrees of its direction
+        (ux, uy), either sense): the nearest of any way picked cross streets and the line zigzagged."""
         best = None
         for (ax, ay), (bx, by) in segs:
             if abs(ax - x) > 60 and abs(bx - x) > 60:
                 continue
             dx, dy = bx - ax, by - ay
+            sl = math.hypot(dx, dy)
+            if sl < 1e-6 or abs(dx * ux + dy * uy) / sl < math.cos(math.radians(35)):
+                continue
             L = dx * dx + dy * dy or 1.0
             u = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / L))
             px, py = ax + u * dx, ay + u * dy
@@ -76,15 +81,56 @@ def main(line_id):
                 best = (d, px, py)
         return best
 
-    old = [tuple(p) for p in line['pts']]
+    # Points every 10 m along each stretch off the road, heights between them interpolated: the straight
+    # line between two points laid on the road still cut across the ground off it (60 samples did).
+    src_pts, src_z = [tuple(p) for p in line['pts']], list(line['z'])
+    # Only the real stretches: runs of two or more segments that lie mostly over 8 m from a road cell.
+    # Moving every point a few metres off (by Gulou, Dafangxiang) put the bus's stops out of step
+    # (tests/bus-choose-browser.mjs failed).
+    def off(a, b):
+        """Most of the segment's 10 m samples over 8 m from a road cell."""
+        L = math.dist(a, b)
+        n = max(1, int(L // 10))
+        bad = sum(1 for q in range(n + 1) if (lambda r: r is None or r[0] > 8)(road_near(a[0] + (b[0] - a[0]) * q / n, a[1] + (b[1] - a[1]) * q / n, 45.0)))
+        return bad > (n + 1) / 2
+    segoff = [off(a, b) for a, b in zip(src_pts, src_pts[1:])]
+    flag, k = [False] * len(src_pts), 0
+    while k < len(segoff):
+        j = k
+        while j < len(segoff) and segoff[j]:
+            j += 1
+        if j - k >= 2:
+            flag[k:j + 1] = [True] * (j - k + 1)
+        k = max(j, k + 1)
+    old, oz, of = [src_pts[0]], [src_z[0]], [flag[0]]
+    for i in range(1, len(src_pts)):
+        a, b, za, zb = src_pts[i - 1], src_pts[i], src_z[i - 1], src_z[i]
+        L = math.dist(a, b)
+        if L > 12 and flag[i - 1] and flag[i]:
+            n = int(L // 10)
+            for q in range(1, n + 1):
+                f = q / (n + 1)
+                old.append((round(a[0] + (b[0] - a[0]) * f, 1), round(a[1] + (b[1] - a[1]) * f, 1)))
+                oz.append(round(za + (zb - za) * f, 2))
+                of.append(True)
+        old.append(b)
+        oz.append(zb)
+        of.append(flag[i])
+    line['z'] = oz
     cum_old = [0.0]
     for a, b in zip(old, old[1:]):
         cum_old.append(cum_old[-1] + math.dist(a, b))
     new, zs, moved = [], list(line['z']), 0
     for k, (x, y) in enumerate(old):
         near = road_near(x, y, 6.0)
-        if near is None:
-            p = project(x, y)
+        if of[k] and near is None:
+            a, b = old[max(0, k - 1)], old[min(len(old) - 1, k + 1)]
+            ul = math.dist(a, b) or 1.0
+            p = project(x, y, (b[0] - a[0]) / ul, (b[1] - a[1]) / ul)
+            # Where the street line itself lies off the cells the city built, the nearest road cell.
+            if not p or p[0] >= 45 or road_near(p[1], p[2], 6.0) is None:
+                c = road_near(x, y, 45.0)
+                p = (c[0], c[2], c[3]) if c else None
             if p and p[0] < 45:
                 h = road_near(p[1], p[2], 8.0)
                 new.append((round(p[1], 1), round(p[2], 1)))

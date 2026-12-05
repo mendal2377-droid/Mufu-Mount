@@ -572,7 +572,7 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
       const run = b.line.runs[b.run];
       if (b.wait > 0) {
         b.wait -= dt;
-        if (wait && b.at && b.at.shelter === (wait.stop.shelter || wait.stop) && (!wait.line || b.line === wait.line) && !bus) { bus = {b, alight: false, from: b.at}; wait.done?.(b); wait = null; }
+        if (wait && b.at && b.at.shelter === (wait.stop.shelter || wait.stop) && (!wait.line || b.line === wait.line) && (wait.run == null || b.run === wait.run) && !bus) { bus = {b, alight: false, from: b.at}; wait.done?.(b); wait = null; }
       } else {
         if (!blockedAhead(b)) b.s += BUS_SPEED * dt * (bus?.b === b ? 1.6 : 1);    // a rider's bus is hurried along a little
         const q = run.stops[b.next];
@@ -677,11 +677,13 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
       }
       return best;
     },
-    // Wait at a bus stop for the next bus of any route that calls there; done(bus) when it boards.
-    waitAt(stop, done, line = null) {
-      wait = {stop, done, line};
+    // Wait at a bus stop for the next bus of any route that calls there; done(bus) when it boards. With
+    // line and run, only that line going that way: where both directions share a shelter, a rider who
+    // chose "Bus 34 → Zhongshan Wharf" was taken the other way by whichever came first.
+    waitAt(stop, done, line = null, run = null) {
+      wait = {stop, done, line, run};
       const here = q2 => q2.stop.shelter === (stop.shelter || stop);
-      const coming = buses.filter(b => (!line || b.line === line) && b.line.runs[b.run].stops.some(here));
+      const coming = buses.filter(b => (!line || b.line === line) && (run == null || b.run === run) && b.line.runs[b.run].stops.some(here));
       const ahead = coming.map(b => b.line.runs[b.run].stops.find(here).s - b.s).filter(d => d >= 0);
       return ahead.length ? Math.min(...ahead) : null;
     },
