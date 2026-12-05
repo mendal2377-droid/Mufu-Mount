@@ -167,7 +167,7 @@ export function createRadio(audio) {
     const st = STATIONS[i];
     if (st.id === 'strings') strings.start('default', weather || {});
     else gen = {jazz, rain, beats}[st.id]();
-    show(`<small>FM ${st.fm}</small><b>${st.zh}</b><span>${st.en}</span>`);
+    show(`<small>FM ${st.fm}</small><b>${st.en}</b><span>${st.zh}</span>`);
     return st;
   }
   return {

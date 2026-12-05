@@ -88,7 +88,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
   // --- The dialog ---------------------------------------------------------------------------------
   const dlg = document.createElement('dialog');
   dlg.id = 'atlas-map'; dlg.setAttribute('aria-label', 'Map of Nanjing');
-  dlg.innerHTML = `<header><strong>金陵 · Map</strong><span id="atlas-hint">Choose a place · drag to move · wheel to zoom</span>
+  dlg.innerHTML = `<header><strong>Map of Nanjing · 金陵</strong><span id="atlas-hint">Choose a place · drag to move · wheel to zoom</span>
     <button type="button" data-act="here" title="Back to where you are">◎ Here</button>
     <button type="button" data-act="all" title="All of Nanjing">⤢ All</button>
     <button type="button" data-act="view3d" title="The 3D view">3D view</button>
@@ -161,15 +161,16 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
       g2.fillStyle = picked?.id === p.id ? '#c9873a' : C.pin; g2.strokeStyle = '#f6efd9'; g2.lineWidth = 2.5 * dpr;
       g2.beginPath(); g2.arc(X, Z, r, 0, Math.PI * 2); g2.fill(); g2.stroke();
       g2.fillStyle = '#f6efd9'; g2.textAlign = 'center'; g2.font = `700 ${12 * dpr}px system-ui, sans-serif`; g2.fillText(ICON[p.kind] || '◇', X, Z + .5 * dpr);
-      g2.textAlign = 'left'; g2.font = `700 ${13 * dpr}px "Noto Serif SC", serif`;
-      const label = `${p.zh}`, en = p.name;
-      const tw = Math.max(g2.measureText(label).width, (g2.font = `600 ${10.5 * dpr}px system-ui, sans-serif`, g2.measureText(en).width));
+      // The English name first and larger, the Chinese beside it beneath (the owner reads English first).
+      g2.textAlign = 'left'; g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`;
+      const label = p.name, zh = p.zh;
+      const tw = Math.max(g2.measureText(label).width, (g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`, g2.measureText(zh).width));
       const box = [X - r, Z - 14 * dpr, X + r + tw + 13 * dpr, Z + 14 * dpr];
       if (taken.some(q => box[0] < q[2] && q[0] < box[2] && box[1] < q[3] && q[1] < box[3])) continue;
       taken.push(box);
       g2.fillStyle = '#f6efd9e6'; g2.fillRect(X + r + 3 * dpr, Z - 14 * dpr, tw + 10 * dpr, 28 * dpr);
-      g2.fillStyle = C.ink; g2.font = `700 ${13 * dpr}px "Noto Serif SC", serif`; g2.fillText(label, X + r + 8 * dpr, Z - 5 * dpr);
-      g2.font = `600 ${10.5 * dpr}px system-ui, sans-serif`; g2.fillText(en, X + r + 8 * dpr, Z + 8 * dpr);
+      g2.fillStyle = C.ink; g2.font = `700 ${12.5 * dpr}px system-ui, sans-serif`; g2.fillText(label, X + r + 8 * dpr, Z - 5 * dpr);
+      g2.font = `600 ${11 * dpr}px "Noto Serif SC", serif`; g2.fillText(zh, X + r + 8 * dpr, Z + 8 * dpr);
     }
     // You are here.
     if (c.inCity && c.body) {
@@ -192,7 +193,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
     const b = c.inCity ? c.body : null, d = b ? Math.hypot(p.x - b.x, p.z - b.z) : null;
     const near = c.world?.grid && (c.world.grid.height(p.x, p.z) !== null || c.world.ground?.(p.x, p.z) != null);
     let html = `<button type="button" class="atlas-x" data-act="uncard" aria-label="Close">×</button>
-      <h3>${p.zh}<small>${p.name}</small></h3>${d != null ? `<p class="atlas-d">${fmt(d)} from you</p>` : ''}
+      <h3>${p.name}<small>${p.zh}</small></h3>${d != null ? `<p class="atlas-d">${fmt(d)} from you</p>` : ''}
       <p>${facts(p.id) || ''}</p><div class="atlas-go">
       <button type="button" class="primary" data-go="now">Go now${walkIn(p.id) ? ' <i>✦ walk in</i>' : ''}</button>`;
     if (b && near && d > 120) html += `<button type="button" data-go="route">Walk or drive there <small>gold arrows · ${fmt(d)}</small></button>`;

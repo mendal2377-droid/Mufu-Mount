@@ -149,7 +149,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   function exitWorld(){if(!world)return;$('#ways').hidden=true;music?.stop();radio?.off();world.nav?.show(false);world.taxi?.show(false);world.stand();world.scene.remove(camera);world=null;scene.add(camera);postfx.setScene(scene);}
   async function enterWorld(p,opts){
     const id=WORLDS[p.id].world;
-    if(!worlds[id]){toast(`${p.zh} · on the wind…`);
+    if(!worlds[id]){toast(`${p.name} ${p.zh} · on the wind…`);
       worlds[id]=loadLandmarkWorld(id,{shared,skyShared,bands,rain,snow}).catch(e=>{delete worlds[id];throw e;});}
     let w;
     try{w=await worlds[id];}catch(e){console.error(e);toast(`${p.name} could not load`);return;}
@@ -187,8 +187,8 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const s=w.spawn(opts.spawn||WORLDS[p.id].spawn);setArrivalCamera(camera,s.position,s.look);camera.near=.1;camera.updateProjectionMatrix();
     // Pins and menus arrive by paraglider: the descent shows the whole place and hides any
     // remaining load. Programmatic entry (tests, debug) lands at once.
-    if(opts.drop){w.startGlide(s);toast(`${p.zh} · ${w.meta.title} · gliding in · any key to land`);}
-    else{w.placeAt(s);toast(`${p.zh} · ${w.meta.title} · WASD walk · Shift run · F sit · V view · K glide`);}
+    if(opts.drop){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
+    else{w.placeAt(s);toast(`${p.name} ${p.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
   }
   const bounds=new THREE.Box3().setFromPoints(built.rings.flat().map(p=>new THREE.Vector3(...p))).expandByScalar(500);
   const $=s=>document.querySelector(s),records=[];
@@ -239,11 +239,11 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   const icons={mount:'△',oldtown:'⌂',truss:'≋',cable:'≋',eye:'∞',lake:'≈',domes:'◉',tower:'♜',pagoda:'♜',temple:'♜',mausoleum:'▤',wall:'▥',skyline:'▥',tomb:'◇',palace:'⌂',springs:'♧'};
   for(const p of places){
     const pin=document.createElement('button');pin.className='city-pin';pin.dataset.city=p.id;
-    pin.innerHTML=`<span class="city-label">${p.zh}<small>${p.name}</small></span><span class="city-dot">${icons[p.kind]||'◇'}</span>`;
+    pin.innerHTML=`<span class="city-label">${p.name}<small>${p.zh}</small></span><span class="city-dot">${icons[p.kind]||'◇'}</span>`;
     pin.title=`Explore ${p.name}`;pin.setAttribute('aria-label',pin.title);pin.onclick=()=>api.enter(p.id,{drop:true});
     $('#city-pins').append(pin);records.push({p,pin});
     const link=document.createElement('button');link.className='place-card';link.dataset.group=groupOf(p);
-    link.innerHTML=`<b>${p.zh}</b><small>${p.name}${WORLDS[p.id]?' <i title="Walk-in 3D world">✦</i>':''}</small>`;
+    link.innerHTML=`<b>${p.name}</b><small>${p.zh}${WORLDS[p.id]?' <i title="Walk-in 3D world">✦</i>':''}</small>`;
     link.dataset.city=p.id;link.onclick=()=>api.enter(p.id,{drop:true});$('#city-destinations').append(link);
   }
   // The landmark list on the home page: four short tabs instead of one long list.
@@ -316,7 +316,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       card.className='place-card'+(p.id===here?' here':'')+(game.stamped(p.id)?' sealed':'');
       const lamps=p.id==='mufu'?'<span>in the city · the morning walk is in the menu</span>':`<span class="lamps">${[0,1,2].map(i=>`<i class="${game.has(p.id,i)?'on':''}"></i>`).join('')}</span>`;
       const dist=p.id===here?'you are here':p.id==='mufu'?'':d<1000?`${Math.round(d/10)*10} m`:`${(d/1000).toFixed(1)} km`;
-      card.innerHTML=`<b>${p.zh}</b><small>${p.name}</small><span class="where">${lamps}<span>${dist}</span></span>`;
+      card.innerHTML=`<b>${p.name}</b><small>${p.zh}</small><span class="where">${lamps}<span>${dist}</span></span>`;
       card.onclick=()=>{$('#city-places').close();api.enter(p.id,{drop:true});};
       grid.append(card);
     }
@@ -337,7 +337,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   function renderPassport(){
     const grid=$('#passport-grid');if(!grid)return;
     const rank=game.rank();
-    $('#passport-rank').textContent=`${rank.zh} · ${rank.en}${rank.next?` — ${rank.toNext} more seal${rank.toNext>1?'s':''} to ${rank.next.en}`:''}`;
+    $('#passport-rank').textContent=`${rank.en} · ${rank.zh}${rank.next?` — ${rank.toNext} more seal${rank.toNext>1?'s':''} to ${rank.next.en}`:''}`;
     $('#passport-seals').textContent=String(game.stampCount());
     grid.innerHTML='';
     for(const id of STAMPS){
@@ -346,7 +346,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       card.dataset.seal=p.zh.slice(0,1);card.setAttribute('role','listitem');
       const lamps=id==='mufu'?'':`<span class="lamps">${[0,1,2].map(i=>`<i class="${game.has(id,i)?'on':''}"></i>`).join('')}</span>`;
       const note=id==='mufu'?`<small>${Math.min(game.mufuPhotos,MUFU_PHOTOS_NEEDED)}/${MUFU_PHOTOS_NEEDED} morning photographs found</small>`:'';
-      card.innerHTML=`<b>${p.zh}</b><small>${p.name}</small>${lamps}${note}`;
+      card.innerHTML=`<b>${p.name}</b><small>${p.zh}</small>${lamps}${note}`;
       const facts=document.createElement('ul');facts.className='stamp-facts';facts.hidden=true;
       FACTS[id].forEach((f,i)=>{const li=document.createElement('li');const known=id==='mufu'?game.stamped(id):game.has(id,i);
         if(known){li.textContent=f.t;const a=document.createElement('a');a.href=f.src;a.target='_blank';a.rel='noopener';a.textContent='source ↗';a.onclick=e=>e.stopPropagation();li.append(a);}
@@ -415,7 +415,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const way=state.flying?'fly':world.vehicle;if(way!==lastWay){lastWay=way;showWays();}
     if(music?.playing&&!world.seated&&!world.riding)music.stop();
     music?.update();
-    if(world.gliding&&(keys.size>0||worldSkip)){world.endGlide();toast(`${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
+    if(world.gliding&&(keys.size>0||worldSkip)){world.endGlide();toast(`${selected.name} ${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
     worldSkip=false;
     const wasGliding=world.gliding;
     world.frame(dt,t,weather,cityDirection,camera);
@@ -432,7 +432,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     if(wasGliding&&!world.gliding){
       // Touchdown: level the chase camera behind the traveller, looking where they ran out.
       camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');
-      toast(`${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
+      toast(`${selected.name} ${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
     // Gliding in and flying are not travelling: an ordered journey starts again (src/world-journeys.js).
     if(world.gliding){world.journeys?.interrupt();world.placeCamera(camera,dt);state.moving=false;return false;}
     if(state.flying){world.journeys?.interrupt();state.moving=world.fly(camera,keys,dt,worldBounds);world.placeCamera(camera,dt);return false;}
@@ -508,7 +508,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       $('#walk-environment').hidden=false;$('#walk-menu').hidden=false;$('#walk-places').hidden=false;$('#back-to-plan').hidden=false;
       // atlas: stay in the atlas even where a landmark has its own world (the wind run starts at the bridge).
       if(WORLDS[id]&&!opts.atlas){arrival=null;enterWorld(p,opts);return;}
-      if(!arrival)toast(`${p.zh} · WASD to walk · Drag to look · G places · K to fly`);},
+      if(!arrival)toast(`${p.name} ${p.zh} · WASD to walk · Drag to look · N map · K to fly`);},
     leave(){if(!active)return;exitWorld();flying(false);$('#walk-places').hidden=true;$('#city-places')?.close();active=false;reset();baseScene.add(camera);postfx.setScene(baseScene);
       $('#nanjing-home').hidden=true;$('#city-menu').close();document.body.classList.remove('city-mode');
       $('.brand span').innerHTML='Mufu <small>Choose a place to wander.</small>';$('.brand').setAttribute('aria-label','Mufu home');},
@@ -544,7 +544,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
         const interrupted=keys.size>0||arrival.skip;
         arrival.t+=dt;
         if(interrupted||arrival.t>=arrival.flight.seconds){const p=arrival.p;arrival=null;setArrivalCamera(camera,p.spawn,p.look);
-          toast(`${p.zh} · WASD to walk · Drag to look · G places · K to fly`);}
+          toast(`${p.name} ${p.zh} · WASD to walk · Drag to look · N map · K to fly`);}
         else{const pos=arrival.flight.at(arrival.t);pos[1]=Math.max(pos[1],ground(pos[0],pos[2])+6);
           camera.position.fromArray(pos);camera.lookAt(...arrival.look);camera.rotation.z=0;}
         state.moving=false;return false;

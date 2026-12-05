@@ -138,15 +138,15 @@ export function createCityGame({scene, places, routes, ground, camera, shared, t
   const placeById = new Map(places.map(p => [p.id, p]));
   function hud() {
     const total = STAMPS.length;
-    $('#game-seals').textContent = `印 ${game.stampCount()}/${total}`;
+    $('#game-seals').textContent = `Seals ${game.stampCount()}/${total}`;
     const here = currentId && STAMPS.includes(currentId) && currentId !== 'mufu' ? currentId : null;
-    $('#game-lanterns').textContent = here ? `灯 ${game.count(here)}/3` : '灯 ·';
+    $('#game-lanterns').textContent = here ? `Lanterns ${game.count(here)}/3` : 'Lanterns ·';
     $('#game-lanterns').classList.toggle('done', !!here && game.stamped(here));
     $('#game-chip').hidden = false;
   }
   function showFact(id, index, fact, count, seal) {
     const p = placeById.get(id);
-    $('#fact-title').textContent = `${p.zh} · ${p.name}`;
+    $('#fact-title').textContent = `${p.name} · ${p.zh}`;
     $('#fact-text').textContent = fact.t;
     let host = '';
     try { host = new URL(fact.src).hostname.replace(/^www\./, ''); } catch { host = ''; }

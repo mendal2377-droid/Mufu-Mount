@@ -37,7 +37,7 @@
       </div>
     </header>
     <div id="walk-environment" hidden><time id="scene-time">10:00</time><span>·</span><select id="walk-weather" aria-label="Weather"><option value="dawn">✦ Dawn</option><option value="morning" selected>☀ Morning</option><option value="sunset">◒ Sunset</option><option value="night">☾ Night</option><option value="storm">ϟ Storm</option><option value="snow">❄ Snow</option></select><input id="walk-hour" type="range" min="0" max="23.75" step="0.25" value="9.5" aria-label="Time of day" title="Time of day"><select id="walk-season" aria-label="Season"><option value="spring">❀ Spring</option><option value="summer">☘ Summer</option><option value="autumn" selected>✿ Autumn</option><option value="winter">❄ Winter</option></select></div>
-    <div id="game-chip" hidden aria-label="Keepsake progress"><span id="game-lanterns" title="Lanterns found at this landmark">灯 ·</span><span id="game-seals" title="Seals earned">印 0/18</span><span id="game-run" hidden title="Wind run"></span></div>
+    <div id="game-chip" hidden aria-label="Keepsake progress"><span id="game-lanterns" title="Lanterns found at this landmark">Lanterns ·</span><span id="game-seals" title="Seals earned">Seals 0/18</span><span id="game-run" hidden title="Wind run"></span></div>
     <aside id="fact-card" hidden role="status" aria-live="polite"><small id="fact-title"></small><p id="fact-text"></p><div class="fact-foot"><span id="fact-source"></span><span id="fact-dots"></span></div></aside>
     <div id="seal-moment" hidden role="status" aria-live="polite"><div class="seal-stamp"><b id="seal-name"></b></div><span id="seal-sub"></span></div>
     <dialog id="bus-pick" aria-label="Choose a bus"><form method="dialog"><header><b id="bus-here"></b><button aria-label="Close" value="close">×</button></header><div id="bus-lines"></div></form></dialog>
@@ -64,7 +64,7 @@
     <section id="nanjing-home" hidden aria-label="Illustrated Nanjing atlas">
       <div id="city-pins"></div>
       <aside class="city-card">
-        <div class="city-card-top"><span>金陵 · Places</span><button id="city-reset" title="Reset map view" aria-label="Reset map view">⌗</button></div>
+        <div class="city-card-top"><span>Places · 金陵</span><button id="city-reset" title="Reset map view" aria-label="Reset map view">⌗</button></div>
         <select id="city-scope" aria-label="Map area" hidden><option value="central">Central Nanjing</option></select>
         <button id="city-open-map" class="city-open-map">地图 · Map of Nanjing<small>every place, and the ways to go</small></button>
         <div id="city-tabs" role="tablist" aria-label="Kinds of place" hidden></div>
@@ -73,7 +73,7 @@
       </aside>
       <p class="city-hint">Drag to turn · Scroll to zoom · Choose a pin, or open the map</p>
       <div class="city-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="/city/nanjing.json" target="_blank">ODbL / sources</a></div>
-      <button id="city-passport-plan" class="plan-passport" aria-label="Open passport">印 <span id="plan-seals">0/18</span></button>
+      <button id="city-passport-plan" class="plan-passport" aria-label="Open passport">Seals <span id="plan-seals">0/18</span></button>
       <button id="city-weather" class="plan-weather">☀ Change weather</button>
     </section>
     <button id="nanjing-return" hidden>↖ Nanjing atlas</button>
@@ -98,7 +98,7 @@
     </dialog>
     <dialog id="city-passport" aria-labelledby="passport-title">
       <button id="passport-close" aria-label="Close passport">×</button>
-      <div class="passport-head"><div><h2 id="passport-title">金陵拾遗</h2><p id="passport-rank"></p></div><div class="passport-count"><b id="passport-seals">0</b><span>/ 18 seals</span></div></div>
+      <div class="passport-head"><div><h2 id="passport-title">Jinling Keepsakes <small>金陵拾遗</small></h2><p id="passport-rank"></p></div><div class="passport-count"><b id="passport-seals">0</b><span>/ 18 seals</span></div></div>
       <p class="passport-how">Each landmark hides three paper lanterns on its approach. Find all three for its seal; each one tells you something true. Seals also come from the Mufu morning photographs, and a kite ring run crosses the whole city.</p>
       <div id="passport-grid" role="list"></div>
       <div class="passport-foot"><div class="passport-run"><button id="passport-run" class="primary">Fly the Wind Run</button><span id="passport-run-best"></span></div><button id="passport-reset" class="ghost">Clear my progress</button></div>
