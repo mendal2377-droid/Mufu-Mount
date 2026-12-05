@@ -27,7 +27,7 @@ SRC = pathlib.Path(sys.argv[sys.argv.index('--') + 1])
 CHARACTERS = ['Casual_Male', 'Casual_Female', 'Casual2_Male', 'Casual2_Female', 'Casual3_Male', 'Casual3_Female',
               'OldClassy_Male', 'OldClassy_Female', 'Suit_Male', 'Worker_Female']
 FRAMES = 8
-TARGET_TRIS = 1500
+TARGET_TRIS = 2500                # 1,500 tore the legs and boots into jagged edges (the owner's shot, 6 Dec)
 HEIGHT = 1.7                     # metres, after scaling (the walkers' own model is about 1.7 m)
 DARK = (0.12, 0.10, 0.09)
 
@@ -99,7 +99,8 @@ def bake(name):
     s = HEIGHT / (hi_y - lo_y)
     cx = sum(p[0] for p in poses[0]) / len(poses[0])
     cz = sum(p[2] for p in poses[0]) / len(poses[0])
-    poses = [[((x - cx) * s, (y - lo_y) * s, (z - cz) * s) for x, y, z in pose] for pose in poses]
+    # Each pose's lowest point on the ground: set once from the first, the feet hovered in the others.
+    poses = [[((x - cx) * s, (y - min(q[1] for q in pose)) * s, (z - cz) * s) for x, y, z in pose] for pose in poses]
     return {'name': name, 'tris0': tris0, 'tris': len(poses[0]) // 3, 'poses': poses, 'colours': vcols,
             'frames': [round(f0 + (f1 - f0) * k / FRAMES) for k in range(FRAMES)], 'range': [f0, f1]}
 

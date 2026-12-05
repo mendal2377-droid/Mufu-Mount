@@ -2,21 +2,21 @@
  "source": "Quaternius, Ultimate Animated Character Pack (CC0 1.0), quaternius.com; baked by tools/bake-people.py",
  "frames": 8,
  "lo": [
-  -0.3977640645099867,
-  -0.015979472547635983,
-  -0.4979794897088082
+  -0.38855114057546236,
+  0.0,
+  -0.5229769285136617
  ],
  "hi": [
-  0.47953443563039533,
-  1.776473286489458,
-  0.5175589363741213
+  0.46114756925999206,
+  1.7752444581377682,
+  0.4755457879346057
  ],
  "characters": [
   {
    "name": "Casual_Male",
-   "vertices": 4500,
+   "vertices": 7500,
    "offset": 0,
-   "tris": 1500,
+   "tris": 2500,
    "from": 6492,
    "walk": [
     0.0,
@@ -25,9 +25,9 @@
   },
   {
    "name": "Casual_Female",
-   "vertices": 4500,
-   "offset": 234000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 390000,
+   "tris": 2500,
    "from": 6624,
    "walk": [
     0.0,
@@ -36,9 +36,9 @@
   },
   {
    "name": "Casual2_Male",
-   "vertices": 4500,
-   "offset": 468000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 780000,
+   "tris": 2500,
    "from": 3216,
    "walk": [
     0.0,
@@ -47,9 +47,9 @@
   },
   {
    "name": "Casual2_Female",
-   "vertices": 4500,
-   "offset": 702000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 1170000,
+   "tris": 2500,
    "from": 6752,
    "walk": [
     0.0,
@@ -58,9 +58,9 @@
   },
   {
    "name": "Casual3_Male",
-   "vertices": 4500,
-   "offset": 936000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 1560000,
+   "tris": 2500,
    "from": 4920,
    "walk": [
     0.0,
@@ -69,9 +69,9 @@
   },
   {
    "name": "Casual3_Female",
-   "vertices": 4500,
-   "offset": 1170000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 1950000,
+   "tris": 2500,
    "from": 8444,
    "walk": [
     0.0,
@@ -80,9 +80,9 @@
   },
   {
    "name": "OldClassy_Male",
-   "vertices": 4500,
-   "offset": 1404000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 2340000,
+   "tris": 2500,
    "from": 5432,
    "walk": [
     0.0,
@@ -91,9 +91,9 @@
   },
   {
    "name": "OldClassy_Female",
-   "vertices": 4500,
-   "offset": 1638000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 2730000,
+   "tris": 2500,
    "from": 7008,
    "walk": [
     0.0,
@@ -102,9 +102,9 @@
   },
   {
    "name": "Suit_Male",
-   "vertices": 4500,
-   "offset": 1872000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 3120000,
+   "tris": 2500,
    "from": 6518,
    "walk": [
     0.0,
@@ -113,9 +113,9 @@
   },
   {
    "name": "Worker_Female",
-   "vertices": 4500,
-   "offset": 2106000,
-   "tris": 1500,
+   "vertices": 7500,
+   "offset": 3510000,
+   "tris": 2500,
    "from": 5856,
    "walk": [
     0.0,
