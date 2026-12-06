@@ -14,7 +14,8 @@ import { execSync } from "node:child_process";
 
 // Each spot: the map place that opens its world, the world's spawn to stand at, the hour, sky and
 // season, and the camera: 'third' (the visitor's view on landing) or 'first' (eye height, for
-// facades and paving close up).
+// facades and paving close up). A spot may give a mood instead of an hour: the clock is then set as
+// the place's arrival sets it (window.__mufu.setWeather), so the hour the mood picks is judged too.
 const SPOTS = [
   { id: "xinjiekou-day", place: "zifeng", spawn: "xinjiekou", hour: 11, sky: "clear", season: "summer" },
   { id: "xinjiekou-eye", place: "zifeng", spawn: "xinjiekou", hour: 15, sky: "clear", season: "autumn", view: "first" },
@@ -24,11 +25,11 @@ const SPOTS = [
   { id: "mufu-path", place: "mufu", spawn: "mufu", hour: 9.5, sky: "clear", season: "summer" },
   { id: "zhongshan-axis", place: "zhongshan", spawn: "axis", hour: 10, sky: "clear", season: "spring" },
   { id: "palace-gate", place: "palace", spawn: "palace", hour: 9.5, sky: "clear", season: "summer" },
-  { id: "qinhuai-dusk", place: "qinhuai", spawn: "qinhuai", hour: 18.8, sky: "clear", season: "summer" },
+  { id: "qinhuai-dusk", place: "qinhuai", spawn: "qinhuai", mood: "sunset", sky: "clear", season: "summer" },
   { id: "zhonghua-snow", place: "zhonghua", spawn: "zhonghua", hour: 11, sky: "snow", season: "winter" },
   { id: "xuanwu-morning", place: "xuanwu", spawn: "xuanwu", hour: 8, sky: "clear", season: "spring" },
   { id: "qixia-autumn", place: "qixia", spawn: "qixia", hour: 16, sky: "clear", season: "autumn" },
-  { id: "bridge-dusk", place: "bridge", spawn: "bridge", hour: 18.8, sky: "clear", season: "summer" },
+  { id: "bridge-dusk", place: "bridge", spawn: "bridge", mood: "sunset", sky: "clear", season: "summer" },
   { id: "niushou", place: "niushou", spawn: "niushou", hour: 10, sky: "clear", season: "summer" },
 ];
 
@@ -62,7 +63,8 @@ for (const s of spots) {
     Object.assign(rec, await page.evaluate((s) => {
       const m = window.__mufu, w = m.city.world;
       // The same start every time: the clock set, the visitor placed, the camera settled.
-      m.setClock(s.hour, { sky: s.sky, season: s.season });
+      m.setClock(s.hour ?? 12, { sky: s.sky, season: s.season });
+      if (s.mood) m.setWeather(s.mood);
       const at = w.spawn(s.spawn);
       if (!at) return { error: `no spawn ${s.spawn} in ${w.id}` };
       w.placeAt(at);
@@ -75,7 +77,7 @@ for (const s of spots) {
       // would otherwise reset the count, leaving the last full-screen pass's one triangle).
       const info = m.renderer.info; info.autoReset = false; info.reset(); m.step(1, 1 / 60);
       const { triangles, calls } = info.render; info.autoReset = true;
-      return { world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), triangles, calls };
+      return { hour: +m.state.hour.toFixed(2), world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), triangles, calls };
     }, s));
     // The world alone: the clock bar, minimap and hints change with every UI edit and are not
     // what is judged (JUDGE_HUD=1 keeps them).

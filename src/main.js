@@ -240,6 +240,13 @@ const WEATHER_LABEL = {
 // Sunrise and sunset in Nanjing by season (hours), and the sun's noon height (degrees).
 const SEASON_SUN = { spring: [5.9, 18.4, 58], summer: [5.1, 19.1, 80], autumn: [6.4, 17.4, 44], winter: [7.0, 17.2, 34] };
 const MOOD_CLOCK = { dawn: [6.3, "clear"], morning: [9.5, "clear"], sunset: [17.1, "clear"], night: [21.5, "clear"], storm: [14.0, "rain"], snow: [11.0, "snow"] };
+// A mood's hour in the season: dawn just before sunrise and sunset a little before the sun goes down,
+// as the fixed hours above were for autumn. Fixed at 17:06, the dusk places (the Qinhuai, the bridge,
+// Qixia) opened in plain afternoon in summer, when the sun sets at 19:06 (the judge set's first run).
+function moodHour(name, season = state.season) {
+  const [rise, set] = SEASON_SUN[season] || SEASON_SUN.autumn;
+  return name === "dawn" ? rise - 0.1 : name === "sunset" ? set - 0.3 : MOOD_CLOCK[name][0];
+}
 const ramp = (x, a, b) => THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
 // How much of each light the clock asks for: dawn and golden hour around the sun's low points,
 // night once it is well down; rain and snow from the sky.
@@ -1080,7 +1087,7 @@ function stopWalks() {
 function setWeather(name) {
   if (!["dawn", "morning", "sunset", "storm", "snow", "night"].includes(name)) return;
   state.weather = name;
-  setClock(MOOD_CLOCK[name][0], { sky: MOOD_CLOCK[name][1] });
+  setClock(moodHour(name), { sky: MOOD_CLOCK[name][1] });
   $("#walk-weather").value = name;
   document
     .querySelectorAll("[data-weather]")

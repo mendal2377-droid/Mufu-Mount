@@ -38,7 +38,7 @@ const html = `<!doctype html><meta charset="utf-8"><title>Judge: ${esc(before)} 
 </style>
 <header><h1>${esc(before)} vs ${esc(after)}</h1><span class="muted">${esc(a.sha)} · ${esc(b.sha)} · keys 1 and 2 pick, J and K move</span>
 <button id="reveal">Reveal</button><span id="tally"></span></header>
-${rows.map((r, i) => `<section data-i="${i}"><h2>${esc(r.id)}</h2><p class="muted">${esc(r.before.place)} · ${esc(r.before.spawn)} · ${clock(r.before.hour)} · ${esc(r.before.sky)} · ${esc(r.before.season)}${r.before.view === "first" ? " · eye height" : ""}</p><div class="pair"></div></section>`).join("\n")}
+${rows.map((r, i) => `<section data-i="${i}"><h2>${esc(r.id)}</h2><p class="muted">${esc(r.before.place)} · ${esc(r.before.spawn)} · ${r.before.mood ? esc(r.before.mood) + " (" + clock(r.before.hour) + " before, " + clock(r.after.hour) + " after)" : clock(r.before.hour)} · ${esc(r.before.sky)} · ${esc(r.before.season)}${r.before.view === "first" ? " · eye height" : ""}</p><div class="pair"></div></section>`).join("\n")}
 <script>
 const rows = ${JSON.stringify(rows.map((r) => ({ id: r.id, before: { src: `${before}/${r.id}.png`, cost: cost(r.before) }, after: { src: `${after}/${r.id}.png`, cost: cost(r.after) } })))};
 const names = ${JSON.stringify({ before, after })};

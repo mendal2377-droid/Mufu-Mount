@@ -42,11 +42,11 @@ autumn. Each is a map place, a spawn, an hour, a sky and a season (tests/judge-s
 | mufu-path | Mufu Mountain's path start | summer 9:30 |
 | zhongshan-axis | the Mausoleum's axis | spring 10:00 |
 | palace-gate | the Presidential Palace | summer 9:30 |
-| qinhuai-dusk | the Qinhuai at Fuzimiao | summer 18:48 (sunset 19:06) |
+| qinhuai-dusk | the Qinhuai at Fuzimiao | summer, as the place opens (its "sunset" mood) |
 | zhonghua-snow | Zhonghua Gate | winter 11:00, snow |
 | xuanwu-morning | Xuanwu Lake at the gate | spring 8:00 |
 | qixia-autumn | Qixia Temple | autumn 16:00 |
-| bridge-dusk | the Yangtze Bridge's south bridgehead | summer 18:48 |
+| bridge-dusk | the Yangtze Bridge's south bridgehead | summer, as the place opens |
 | niushou | Niushou Mountain | summer 10:00 |
 
 Walkers, traffic, boats and birds move with the clock and differ a little between runs; everything
@@ -58,7 +58,10 @@ and the views from the air.
 - **The dusk places open in afternoon light from spring to summer.** The "sunset" mood that the
   Qinhuai, the Yangtze Bridge, Qixia and Tiny Nanjing open in is fixed at 17:06; Nanjing's sunset
   is 19:06 in summer and 18:24 in spring (src/main.js SEASON_SUN), so those arrivals show plain
-  afternoon. The two dusk spots are set to 18:48 so they judge a real dusk. Not fixed yet.
+  afternoon. **Fixed the same day:** dawn and sunset now take their hour from the season's sun
+  (src/main.js moodHour: sunset 18 minutes before the sun sets, dawn 6 before it rises; autumn's
+  hours unchanged). The two dusk spots open in the place's own mood, so the hour is judged too:
+  summer 17:06 before, 18:48 after (test-results/judge/dusk-before-after.jpg).
 - **A walker can stand between the camera and the visitor.** In one night run a figure in a top hat
   filled a third of the frame, a metre from the camera (walkers are placed by the clock alone; none
   steps aside for the camera). Not fixed yet.
@@ -67,3 +70,5 @@ and the views from the air.
 - Cost, indicative (headless, this laptop): 17 to 72 ms a step (135 ms once at Mufu, so a single
   reading is noisy), 0.4 million triangles at the palace to 5.2 million at Mufu and Xinjiekou at
   night, 148 to 1,090 draw calls.
+- tests/tour-browser.mjs fails at its first step (clicking the Mufu plan's first walk-in pin, which
+  the canvas covers); it fails the same way on the build before the dusk fix, so it predates it.
