@@ -73,6 +73,19 @@ try {
     `Zhongshan's card offers ${route.buttons.join(", ")}; the route: ${JSON.stringify(route.route)}`);
   await page.evaluate(() => window.__mufu.city.world.nav.clear());
 
+  // --- bus -------------------------------------------------------------------------------------------
+  // From Xinjiekou, Bus 34 runs to the Mausoleum's car park: Zhongshan's card offers it, and "Lead me"
+  // sets a walk to the stop.
+  await press("KeyN");
+  const bus = await page.evaluate(() => { const m = window.__mufu, w = m.city.world, a = m.city.atlas; w.nav.clear(); const buttons = a.pick("zhongshan");
+    const text = document.querySelector("#atlas-card .atlas-bus")?.textContent || "";
+    document.querySelector('#atlas-card [data-go="bus"]')?.click(); const r = w.nav.route;
+    return { buttons, text, open: document.querySelector("#atlas-map").open, route: r && { label: r.label, len: Math.round(r.length), car: r.car } }; });
+  await page.screenshot({ path: "test-results/shots/atlas-bus.png" });
+  check("bus", bus.buttons.includes("bus") && /Bus 34/.test(bus.text) && !bus.open && bus.route && !bus.route.car && bus.route.len < 1000,
+    `"${bus.text.replace(/\s+/g, " ").trim()}"; led to ${JSON.stringify(bus.route)}`);
+  await page.evaluate(() => window.__mufu.city.world.nav.clear());
+
   // --- stops -------------------------------------------------------------------------------------------
   const stops = await page.evaluate(() => { const m = window.__mufu, w = m.city.world, tr = w.transit;
     // The nearest metro entrance to Xinjiekou: 30 m from it, then at it.

@@ -69,6 +69,13 @@ or an entrance you must find first.
   (the frame, metro rides and changes, nearest station); tests/city-browser.mjs and
   tests/city-game-browser.mjs now go through the map.
 - **Labels (5 Dec):** a name that has no room to the right of its disc now tries the left, above and below, then the English alone, before it is left off; at the whole-city scale 13 of the 18 places are named (9 before), the rest within a zoom step. No name is laid over another place's disc.
+- **Bus trips (6 Dec):** a place's card, when it is more than 800 m away, now also offers the best
+  one-bus ride if one beats walking by a fifth: the stop within 700 m, the line and its direction,
+  the stops ridden, the stop to get off at within 1.5 km of the place, and the walks either end, with
+  "Lead me to the … stop"; at the stop, F chooses the bus as before. The time counts the bus at
+  5 m/s, 12 s a stop and a walk at 1.3 m/s (all ours, as the metro's). Only one bus, no changes.
+  Audit: tests/atlas-map.test.js (busTrip), tests/atlas-browser.mjs "bus" (Xinjiekou to Zhongshan:
+  Bus 34 from Xinjiekou East, 14 stops, about 49 min, then a 1.3 km walk up to the hall).
 - **Not yet:** labels crowd at the whole-city scale (some pins in the centre show without a name until
-  you zoom in); the bus lines are not routed by the card, only shown as stops.
+  you zoom in); a bus trip with a change is not offered.
 

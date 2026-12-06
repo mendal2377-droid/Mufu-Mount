@@ -64,6 +64,34 @@ export function metroRide(g, fromName, toName) {
   return null;
 }
 
+// --- The buses: one line, one way, no changes --------------------------------------------------------
+// The city's buses run at 5 m/s with 12 s at a stop (src/transit.js); a walker 1.3 m/s (ours).
+const BUS = {speed: 5, dwell: 12, walk: 1.3};
+/** The quickest trip by one bus from (x, z) to a place (walkTo(x, z): metres from a stop to it): {line,
+ *  run (0 the line's own order, 1 back), from, to, x, z (the stop to walk to), stops, seconds, walkFrom,
+ *  walkTo, end (the last stop that way)}, or null when no line serves both ends within a walk. */
+export function busTrip(transit, x, z, walkTo, {maxFrom = 700, maxTo = 1500} = {}) {   // 1.5 km: Bus 34 stops 1.3 km below the hall
+  let best = null;
+  for (const l of transit?.lines || []) if (l.kind === 'bus') {
+    const st = l.stops.map(q => ({q, x: q.at[0], z: -q.at[1]}));
+    for (const run of [0, 1]) {
+      const order = run === 0 ? st : [...st].reverse();
+      for (let i = 0; i < order.length; i++) {
+        const a = order[i], da = Math.hypot(a.x - x, a.z - z);
+        if (da > maxFrom) continue;
+        for (let j = i + 1; j < order.length; j++) {
+          const b = order[j], db = walkTo(b.x, b.z);
+          if (db > maxTo) continue;
+          const seconds = Math.abs(b.q.s - a.q.s) / BUS.speed + (j - i) * BUS.dwell + (da + db) / BUS.walk;
+          if (!best || seconds < best.seconds) best = {line: l, run, from: a.q, to: b.q, x: a.x, z: a.z, stops: j - i, seconds,
+            walkFrom: da, walkTo: db, end: order.at(-1).q};
+        }
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * The map. ctx() says where the visitor is: {world (the core world, when loaded), inCity (walking
  * in it), body, heading, route}. go(id): arrive at a place now. lead(x, z, label, car): set the gold
@@ -227,6 +255,15 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
           <button type="button" data-go="metro" data-x="${a.x}" data-z="${a.z}" data-station="${a.name}" data-name="${a.en} ${a.name}">Lead me to ${a.en} station</button></div>`;
       }
     }
+    if (b && transit && d > 800) {
+      // By bus: the stop near the visitor on a line that stops near the place, worth it only if it beats
+      // walking all the way by a fifth.
+      const t = busTrip(transit, b.x, b.z, (x, z) => walkTo(p, x, z));
+      if (t && t.seconds < d / BUS.walk * .8) {
+        html += `<div class="atlas-metro atlas-bus"><p><b>By bus</b>, about ${mins(t.seconds)}: walk ${fmt(t.walkFrom)} to <b>${t.from.en}</b>, <span class="line bus">${t.line.en}</span> towards ${t.end.en}, ${t.stops} stop${t.stops > 1 ? 's' : ''} to <b>${t.to.en}</b>, then walk ${fmt(t.walkTo)}.</p>
+          <button type="button" data-go="bus" data-x="${t.x}" data-z="${t.z}" data-name="${t.from.en}" data-line="${t.line.en} towards ${t.end.en}">Lead me to the ${t.from.en} stop</button></div>`;
+      }
+    }
     card.innerHTML = html + '</div>'; card.hidden = false; draw();
   }
   function showStation(name) {
@@ -243,6 +280,8 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
     const p = picked;
     if (b.dataset.go === 'now' && p) { dlg.close(); go(p.id); }
     if (b.dataset.go === 'route' && p) { const r = lead(p.x, p.z, `${p.name} ${p.zh}`); dlg.close(); if (r) toast(`${p.name} · ${fmt(r.length)} · follow the gold arrows`); }
+    if (b.dataset.go === 'bus') { const r = lead(+b.dataset.x, +b.dataset.z, `${b.dataset.name} bus stop`); dlg.close();
+      if (r) toast(`To the ${b.dataset.name} stop · ${fmt(r.length)} on foot · F there to choose ${b.dataset.line}`); }
     if (b.dataset.go === 'metro') { const x = +b.dataset.x, z = +b.dataset.z, r = lead(x, z, `${b.dataset.name} station`, false, b.dataset.station); dlg.close();
       if (r) toast(`To ${b.dataset.name} station · ${fmt(r.length)} on foot · F at the entrance to ride`); }
   });

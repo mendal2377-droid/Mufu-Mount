@@ -1465,6 +1465,8 @@ body.city-mode.playing #taxi-meter:not([hidden]) { display: grid; grid-template-
 #atlas-card .atlas-metro { background: #2e3b330c; border-radius: 12px; padding: 8px 10px; }
 #atlas-card .atlas-metro p { margin: 0 0 6px; }
 #atlas-card .line { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--c); color: #fff; font-weight: 700; font-size: 12px; }
+#atlas-card .line.bus { --c: #2f6fb5; }
+#atlas-card .atlas-bus { margin-top: 8px; }
 .city-open-map { display: block; width: 100%; margin: 10px 0 6px; padding: 12px 14px; border-radius: 14px; background: #2e3b33; color: #f6efd9;
   font: 700 16px "Noto Serif SC", serif; text-align: left; }
 .city-open-map small { display: block; font: 400 12px "DM Sans", sans-serif; opacity: .8; }
