@@ -26,6 +26,12 @@ const CAP = 4000, FADE = 2, FIG_R = 90;   // FIG_R: metres within which walkers 
 // kilometre of a site's ways carry at its busiest hour, before the calmer setting: ours, so a site
 // with little mapped way (Niushou's plaza) is not packed shoulder to shoulder.
 export const SITE_CAP = 900;
+// Walkers the camera would look through: nearer the lens than the visitor is (the third-person camera
+// stands a few metres behind), up to NEAR metres. Drawn, one filled a third of the night street's frame
+// a metre from the lens (the judge set's first run, 6 Dec, design/JUDGE-SHOTS.md). They are left out,
+// as games leave out passers-by at the lens; in first person only one inside the visitor's own head.
+export const NEAR = 3;
+export function atLens(dx, dz, lensToBody) { const r = Math.min(NEAR, lensToBody) + .3; return dx * dx + dz * dz < r * r; }
 const share = (day, hour) => { const h = ((hour - .5) % 24 + 24) % 24, i = Math.floor(h), f = h - i; return day[i] * (1 - f) + day[(i + 1) % 24] * f; };
 /** Walkers a kilometre on a way of this kind at this hour (as drawn: the owner's calmer street). In a
  *  landmark world, site is the way's site ({visits, stay, km, day}) or null for a street way. */
@@ -117,8 +123,9 @@ export async function createWorldPeople({world, lite = null}) {
     arr[o + 12] = x + c * hx * sc; arr[o + 13] = y + .95 * sc; arr[o + 14] = z - s * hx * sc; arr[o + 15] = 1; };
   const people = {
     ways, lakeKm, stats: {people: 0}, figures: null,   // figures: once loaded, for the tests' line-up
-    /** Each frame: t in seconds, the clock's hour, the camera's position. */
-    update(t, hour, eye) {
+    /** Each frame: t in seconds, the clock's hour, the camera's position, the visitor's position. */
+    update(t, hour, eye, body = null) {
+      const lensToBody = body ? Math.hypot(body.x - eye.x, body.z - eye.z) : 0;
       if (Math.hypot(eye.x - lastAt[0], eye.z - lastAt[1]) > 40) {
         const r = RADIUS + 40;
         near = ways.filter(w => w.box[0] - r < eye.x && w.box[2] + r > eye.x && w.box[1] - r < eye.z && w.box[3] + r > eye.z);
@@ -144,7 +151,7 @@ export async function createWorldPeople({world, lite = null}) {
           const fx = (b[0] - a[0]) / seg * dir, fz = (b[1] - a[1]) / seg * dir, side = (hash(i, seed + 4) - .5) * width;
           const x = a[0] + (b[0] - a[0]) * k - fz * side, z = a[1] + (b[1] - a[1]) * k + fx * side;
           const dx = x - eye.x, dz = z - eye.z;
-          if (dx * dx + dz * dz > r2) continue;
+          if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody)) continue;
           const y = world.ground(x, z) ?? world.grid.height(x, z);
           if (y == null) continue;
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.

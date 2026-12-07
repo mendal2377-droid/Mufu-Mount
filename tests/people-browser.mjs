@@ -2,6 +2,7 @@
 //   people     walkers drawn round Huanzhou at 16:30, on walkable ground, none on water, fewer at 3:00
 //   walking    a walker moves at a walking pace between frames
 //   cost       walkers and boats updated in under 6 ms a frame at the lake at 16:30
+//   lens       no walker drawn between the camera and the visitor (within 3 m), frame after frame
 //   boats      none out at 8:00; the day's number out at noon, all on water, all still afloat after 5
 //              minutes, none run aground
 // Time is driven with __mufu.step.
@@ -51,6 +52,18 @@ try {
     for (let i = 0; i < 30; i++) { const t0 = performance.now(); w.people.update(2000 + i * .05, 16.5, m.camera.position); w.boats.update(2000 + i * .05, 16.5); ms.push(performance.now() - t0); }
     ms.sort((a, b) => a - b); return { median: +ms[15].toFixed(2), worst: +ms[29].toFixed(2), people: w.people.stats.people }; });
   check("cost", cost.median < 6, `median ${cost.median} ms a frame for ${cost.people} walkers and the boats, worst ${cost.worst} ms`);
+  // At the lens: on Xinjiekou's busy pavement at 18:30, frame after frame, no drawn walker stands
+  // nearer the camera than the visitor within 3 m (src/world-people.js atLens); walkers still pass
+  // just beyond, beside the visitor.
+  const lens = await page.evaluate(() => { const m = window.__mufu, w = m.city.world;
+    m.setClock(18.5, { sky: "clear", season: "summer" }); w.placeAt(w.spawn("xinjiekou")); m.step(20, .1);
+    let frames = 0, atLens = 0, beside = 0;
+    for (let i = 0; i < 300; i++) { m.step(1, .5); frames++;
+      const c = m.camera.position, b = w.body, cb = Math.hypot(b.x - c.x, b.z - c.z), r = Math.min(3, cb) + .3;
+      for (const [x, , z] of w.people.positions()) { const d = Math.hypot(x - c.x, z - c.z);
+        if (d < r - .05) atLens++; else if (d < 8) beside++; } }
+    return { frames, atLens, beside }; });
+  check("lens", lens.atLens === 0 && lens.beside > 0, `${lens.frames} frames at Xinjiekou, 18:30: ${lens.atLens} walkers at the lens, ${lens.beside} within 8 m beyond it`);
   check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 } finally {
   await browser.close();

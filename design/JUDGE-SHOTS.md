@@ -64,7 +64,10 @@ and the views from the air.
   summer 17:06 before, 18:48 after (test-results/judge/dusk-before-after.jpg).
 - **A walker can stand between the camera and the visitor.** In one night run a figure in a top hat
   filled a third of the frame, a metre from the camera (walkers are placed by the clock alone; none
-  steps aside for the camera). Not fixed yet.
+  steps aside for the camera). **Fixed 7 Dec:** a walker nearer the camera than the visitor, up to
+  3 m, is left out (src/world-people.js atLens; in first person only one inside the visitor's head).
+  tests/people-browser.mjs "lens": over 300 frames on Xinjiekou's pavement at 18:30, 45 walker-frames
+  stood at the lens before, none after, with 224 still within 8 m beyond it.
 - Small white flecks drift in the sky at the Qinhuai at dusk and at Xinjiekou at night, with no snow
   or rain set; not looked into.
 - Cost, indicative (headless, this laptop): 17 to 72 ms a step (135 ms once at Mufu, so a single
@@ -72,3 +75,5 @@ and the views from the air.
   night, 148 to 1,090 draw calls.
 - tests/tour-browser.mjs fails at its first step (clicking the Mufu plan's first walk-in pin, which
   the canvas covers); it fails the same way on the build before the dusk fix, so it predates it.
+- Walkers are placed by the time since the page loaded, so a spot shot in a partial run (a different
+  order of spots) shows different walkers and a different triangle count than in a full run.

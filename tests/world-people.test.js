@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {density, PARK_DAY, STREET_DAY, SITE_CAP} from '../src/world-people.js';
+import {density, PARK_DAY, STREET_DAY, SITE_CAP, atLens, NEAR} from '../src/world-people.js';
 import {boatsOut, PEAK_BOATS, AVERAGE_DAY} from '../src/xuanwu-boats.js';
 import {CALM} from '../src/world-traffic.js';
 
@@ -46,4 +46,18 @@ test('Every landmark world has walkers\' ways and sites with their sources', () 
     for (const [k, site, flat] of data.ways) assert.ok(k >= 0 && k < 4 && site >= 0 && site <= data.sites.length && flat.length >= 4 && flat.every(Number.isFinite), id);
     assert.ok(data.ways.some(w => w[1] > 0), `${id}: some ways inside a site`);
   }
+});
+
+test('Walkers at the lens: left out when nearer the camera than the visitor, up to 3 m; in first person only inside the head', () => {
+  assert.equal(NEAR, 3);
+  // Third person, the visitor 4.5 m ahead: a walker a metre from the lens is left out, one at 3.5 m drawn.
+  assert.equal(atLens(1, 0, 4.5), true);
+  assert.equal(atLens(0, 3.2, 4.5), true);
+  assert.equal(atLens(0, 3.5, 4.5), false);
+  // A camera pulled in close (2 m from the visitor): only nearer than the visitor (plus 0.3 m).
+  assert.equal(atLens(2.2, 0, 2), true);
+  assert.equal(atLens(2.4, 0, 2), false);
+  // First person (the lens at the visitor): only a walker inside the visitor's own head.
+  assert.equal(atLens(.2, .1, 0), true);
+  assert.equal(atLens(.5, 0, 0), false);
 });

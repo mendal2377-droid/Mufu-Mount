@@ -420,7 +420,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const wasGliding=world.gliding;
     world.frame(dt,t,weather,cityDirection,camera);
     world.traffic?.update(t,weather.hour??12,camera.position);
-    world.people?.update(t,weather.hour??12,camera.position);
+    world.people?.update(t,weather.hour??12,camera.position,world.body);
     world.boats?.update(t,weather.hour??12);
     world.birds?.update(t,weather.hour??12,camera.position);
     world.cyclists?.update(t,weather.hour??12,camera.position);
