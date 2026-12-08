@@ -28,7 +28,7 @@ cost, and the tally. A change to the look ships only if it wins or ties its spot
 
 ## The spots
 
-Fourteen, chosen to cover what changes to the look touch: the city's street by day, at night, in rain
+Sixteen, chosen to cover what changes to the look touch: the city's street by day, at night, in rain
 and close up at eye height; each walk-in world from where the visitor lands; dusk, snow, spring and
 autumn. Each is a map place, a spawn, an hour, a sky and a season (tests/judge-shots.mjs, SPOTS).
 
@@ -48,6 +48,8 @@ autumn. Each is a map place, a spawn, an hour, a sky and a season (tests/judge-s
 | qixia-autumn | Qixia Temple | autumn 16:00 |
 | bridge-dusk | the Yangtze Bridge's south bridgehead | summer, as the place opens |
 | niushou | Niushou Mountain | summer 10:00 |
+| wutang-wall | a block of flats at Wutang Square, 5 m off, looking up it | summer 15:00 |
+| wutang-wall-night | the same block, 9 m off | autumn 20:30 |
 
 Walkers, traffic, boats and birds move with the clock and differ a little between runs; everything
 else should match frame for frame. Not in the set yet: a bus window seat (boarding needs a long wait)
@@ -77,3 +79,6 @@ and the views from the air.
   the canvas covers); it fails the same way on the build before the dusk fix, so it predates it.
 - Walkers are placed by the time since the page loaded, so a spot shot in a partial run (a different
   order of spots) shows different walkers and a different triangle count than in a full run.
+- **Frame time:** each spot also records frameMs, the median of 15 frames each followed by a
+  one-pixel read, which waits for the GPU (stepMs does not). The wall spots are drawn without
+  post-processing (a plain render of the scene from a placed camera).

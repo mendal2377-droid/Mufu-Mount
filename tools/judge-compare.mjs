@@ -17,7 +17,7 @@ const byId = new Map(b.spots.map((s) => [s.id, s]));
 const rows = a.spots.filter((s) => byId.has(s.id)).map((s) => ({ id: s.id, before: s, after: byId.get(s.id) }));
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const clock = (h) => `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
-const cost = (s) => (s.error ? `error: ${esc(s.error)}` : `${s.stepMs} ms · ${(s.triangles / 1e6).toFixed(2)} M tris · ${s.calls} calls`);
+const cost = (s) => (s.error ? `error: ${esc(s.error)}` : `${s.frameMs != null ? `${s.frameMs} ms a frame (GPU), ` : ""}${s.stepMs} ms · ${(s.triangles / 1e6).toFixed(2)} M tris · ${s.calls} calls`);
 
 const html = `<!doctype html><meta charset="utf-8"><title>Judge: ${esc(before)} vs ${esc(after)}</title>
 <style>

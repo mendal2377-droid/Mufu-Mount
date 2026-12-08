@@ -499,7 +499,30 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
               float k=1.-smoothstep(.12,.38,fw);
               vec3 glass=mix(vec3(.16,.22,.27),vec3(.42,.52,.6),.35+.3*lwHash(vec2(floor(u/sp),floor(h/fh))));
               if(shop)glass=vec3(.28,.24,.2);
-              diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb*.82,glass,win*.8),k);
+              // Recessed windows (design/CHONGQING-STUDY.md): the glass sits a little back in the wall.
+              // The eye's ray through each point of the opening is followed in to the glass; where it
+              // meets the reveal first, the reveal is drawn instead (the head in shadow, the sill catching
+              // the light, the jambs between), and the head's shadow lies across the top of the glass.
+              // Depths ours, for a window set into a 0.2-0.24 m wall: homes 0.15 m, old houses 0.2,
+              // shop fronts 0.25, office curtain walls nearly flush. Gone by 220 m, with the pattern's own fade.
+              float glassIn=win, reveal=1., headShade=1.;
+              if(win>.5){
+                float lx=((shop?fract(u/4.6):fu)-.5)*(shop?4.6:sp), ly=shop?h:fv*fh;
+                float ha=shop?.4*4.6:ww*.5*sp, yb=shop?.12*4.2:wb*fh, yt=shop?.86*4.2:wt*fh;
+                float depth=(shop?.25:st>.6?.2:st>.3?.05:.15)*k*(1.-smoothstep(80.,220.,length(vViewPosition)));
+                if(depth>.004){
+                  vec3 wn=normalize(cross(dFdx(vWorldPos),dFdy(vWorldPos))), ray=normalize(vWorldPos-cameraPosition);
+                  if(dot(wn,ray)>0.)wn=-wn;
+                  // Along the wall, in the direction its metres (u) run.
+                  vec3 ta=normalize(vec3(wn.z,0.,-wn.x)+1e-6);
+                  float sg=dot(ta,dFdx(vWorldPos))*dFdx(u)+dot(ta,dFdy(vWorldPos))*dFdy(u)<0.?-1.:1.;
+                  float iz=max(-dot(ray,wn),.2);
+                  vec2 g=vec2(lx,ly)+vec2(dot(ray,ta)*sg,ray.y)/iz*depth;
+                  if(abs(g.x)<ha&&g.y>yb&&g.y<yt)headShade=1.-.3*(1.-smoothstep(0.,depth*1.2,yt-g.y));
+                  else{glassIn=0.;reveal=g.y>=yt?.55:g.y<=yb?1.08:g.x*sg>0.?.76:.9;}
+                }
+              }
+              diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb*.82*mix(1.,reveal,win),glass*headShade,glassIn*.8),k);
               diffuseColor.rgb*=1.-(1.-smoothstep(0.,.08,fv))*.12*k*(st>.6?0.:1.);
               if(walkup&&!shop&&roomy>.5){
                 // Balconies on every other bay: a pale slab and railing across the window's foot,
@@ -511,8 +534,8 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
                 // Old render streaked by rain under each sill.
                 diffuseColor.rgb*=1.-k*.06*smoothstep(.5,0.,fv)*step(abs(fu-.5),.25);
                 // Some compounds put steel security grilles over every window (防盗窗, anti-theft
-                // cages); others a darker tiled ground floor.
-                if(look>1.5&&win>.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.31,.30),k*.7*step(fract(fu*sp/.14),.22));
+                // cages) over the glass, set back in its opening; others a darker tiled ground floor.
+                if(look>1.5&&glassIn>.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.31,.30),k*.7*step(fract(fu*sp/.14),.22));
                 if(look>.5&&look<1.5&&h<fh)diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.72+vec3(.03,.02,0.),k);
               }
               if(homes&&!walkup&&!shop&&roomy>.5){
@@ -542,7 +565,8 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
               // Each window has its own bedtime: the clock's lit share falls through the night
               // and windows go dark one by one. Shops close at ten. Far windows fade (they fizz),
               // less so at night, when the lit city should sparkle into the distance.
-              float lit=(shop?cityShops:step(1.-cityLit,lwHash(vec2(floor(u/sp)+3.,floor(h/fh)))))*win*k;
+              // The room's light on the glass, and a little of it on the reveals round it.
+              float lit=(shop?cityShops:step(1.-cityLit,lwHash(vec2(floor(u/sp)+3.,floor(h/fh)))))*(glassIn+(win-glassIn)*.35)*k;
               winLit=max(winLit,lit*(1.-smoothstep(300.+cityNight*700.,900.+cityNight*3200.,length(vViewPosition))));
               // A lit window at night is the room's warm light, not the glass: darken under the glow.
               diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.08,.06),lit*cityNight*.85);
@@ -576,7 +600,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
           // Skyline haze: towers fade toward the sky colour with distance, never to nothing.
           if(worldFar>.5){float d=length(vViewPosition);gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor,smoothstep(800.,9000.,d)*.45);}`);
     };
-    mat.customProgramCacheKey = () => 'landmark-paint-v14' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
+    mat.customProgramCacheKey = () => 'landmark-paint-v15' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
     cache.set(name, mat);
     return mat;
   }

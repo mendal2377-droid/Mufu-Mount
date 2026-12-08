@@ -68,7 +68,7 @@ ten named spots. It is the third edition, made with AI tools by a small team.
 | # | Idea | Why for us | Size |
 | --- | --- | --- | --- |
 | 1 | **A fixed judge set**: 12 camera spots (each walk-in place, a bus window, a night street), shot every change, before and after side by side. **Built 6 Dec: design/JUDGE-SHOTS.md** | We shoot per test, not the same frames every time; this catches regressions in the look | small |
-| 2 | **Recessed windows**: a height-and-normal step in the shared building shader, shallow, fading by 200 m | Our facades are flat paint; this is their biggest single gain at street level, and works in a painted style | medium |
+| 2 | **Recessed windows**: a height-and-normal step in the shared building shader, shallow, fading by 200 m. **Built 8 Dec (below)** | Our facades are flat paint; this is their biggest single gain at street level, and works in a painted style | medium |
 | 3 | **Night streets**: lamp and window reflections on wet roads, varied lit windows, car contact shadows and headlamp pools | The Old South is shown at dusk; our wet ground mirrors only the sky | medium |
 | 4 | **Faster first load**: enter with the near city only and stream the rest by where you are heading | Our core needs about 60 MB before you can walk; theirs 14 MB | large |
 | 5 | **A people game**: someone in each place to find and talk to, or a small favour, with a distance chip like theirs | Gives the walk a purpose, as Borrow does | medium |
@@ -77,3 +77,27 @@ ten named spots. It is the third edition, made with AI tools by a small team.
 
 Our own strengths to keep: real data under everything (roads, buses, metro, trees, people counts),
 seasons and weather, and twelve places joined by real transit.
+
+## Recessed windows, built (8 December 2026)
+
+Tiny Nanjing's façades are painted by the shared shader from wall metres (src/landmark-world.js), so
+the recess is worked out there rather than from a height map: for each point inside a window, the
+eye's ray is followed in to the glass. Where it reaches the glass, the glass is drawn, with the
+head's shadow across its top. Where it meets the opening's sides first, the reveal is drawn: the
+head in shadow (0.55 of the wall), the sill lighter, one jamb darker than the other. Lit windows at
+night keep a third of their glow on the reveals.
+
+- **Depths (ours, for a window set into a 0.2-0.24 m wall):** homes 0.15 m, old low houses 0.2,
+  shop fronts 0.25, office curtain walls 0.05. The effect fades out between 80 and 220 m, and with
+  the pattern's own fade where windows grow small.
+- **Grilles** (the anti-theft cages some compounds have) are drawn on the glass only. Drawn across the
+  shaded head, they made a ragged comb along the top of every window.
+- **Seen:** only close up. At the judge set's street views (façades 60 to 150 m off) a 15 cm recess is
+  under a pixel, so two close views were added to the set: wutang-wall (5 m from a block of flats,
+  summer afternoon) and wutang-wall-night (9 m, autumn evening). Before and after:
+  test-results/judge/windows-wall.jpg and windows-zoom2.jpg.
+- **Cost:** frame time waiting for the GPU, before and after the change, two alternating runs each:
+  Xinjiekou at eye height 59 and 54 ms, at night 57 and 54, Wutang 47 and 45 (headless, this laptop;
+  runs differ by about 10 ms). No measurable cost.
+- **Not done:** the landmark worlds' buildings (their own models, not this façade shader); the skyline
+  towers' painted windows; window sills that stand proud of the wall.

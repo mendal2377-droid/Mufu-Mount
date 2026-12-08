@@ -16,6 +16,9 @@ import { execSync } from "node:child_process";
 // season, and the camera: 'third' (the visitor's view on landing) or 'first' (eye height, for
 // facades and paving close up). A spot may give a mood instead of an hour: the clock is then set as
 // the place's arrival sets it (window.__mufu.setWeather), so the hour the mood picks is judged too.
+// A spot with wall: [least height, metres out, degrees off its normal] stands close to the nearest
+// tall façade facing the spawn, at eye height, looking up it: details a few metres off (window
+// recesses, paint) that a street view at 60 m and more cannot show. Drawn without post-processing.
 const SPOTS = [
   { id: "xinjiekou-day", place: "zifeng", spawn: "xinjiekou", hour: 11, sky: "clear", season: "summer" },
   { id: "xinjiekou-eye", place: "zifeng", spawn: "xinjiekou", hour: 15, sky: "clear", season: "autumn", view: "first" },
@@ -31,6 +34,8 @@ const SPOTS = [
   { id: "qixia-autumn", place: "qixia", spawn: "qixia", hour: 16, sky: "clear", season: "autumn" },
   { id: "bridge-dusk", place: "bridge", spawn: "bridge", mood: "sunset", sky: "clear", season: "summer" },
   { id: "niushou", place: "niushou", spawn: "niushou", hour: 10, sky: "clear", season: "summer" },
+  { id: "wutang-wall", place: "zifeng", spawn: "wutang", hour: 15, sky: "clear", season: "summer", wall: [15, 5, 25] },
+  { id: "wutang-wall-night", place: "zifeng", spawn: "wutang", hour: 20.5, sky: "clear", season: "autumn", wall: [15, 9, 40] },
 ];
 
 const label = process.argv[2];
@@ -73,11 +78,43 @@ for (const s of spots) {
       m.step(600, 0.1);
       // Indicative cost: the time for 20 frames of simulation and draw calls (the GPU's own time is not counted).
       const t0 = performance.now(); m.step(20, 1 / 60); const ms = (performance.now() - t0) / 20;
+      // A frame with the GPU's own work: each frame followed by a one-pixel read, which waits for the
+      // GPU to finish; the median of 15 (what a change to a shader costs shows here, not in stepMs).
+      const gl = m.renderer.getContext(), px = new Uint8Array(4), fr = [];
+      for (let i = 0; i < 15; i++) { const a = performance.now(); m.step(1, 1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); fr.push(performance.now() - a); }
+      fr.sort((x, y) => x - y); const frameMs = +fr[7].toFixed(1);
       // Triangles and draw calls over one whole frame: shadows, scene and post-processing (each pass
       // would otherwise reset the count, leaving the last full-screen pass's one triangle).
       const info = m.renderer.info; info.autoReset = false; info.reset(); m.step(1, 1 / 60);
       const { triangles, calls } = info.render; info.autoReset = true;
-      return { hour: +m.state.hour.toFixed(2), world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), triangles, calls };
+      let wall = null;
+      if (s.wall) {
+        // The nearest tall, upright façade triangle facing the visitor, 8 to 90 m off.
+        const [minH, dist, ang] = s.wall, V = m.camera.position.constructor, b = w.body;
+        let best = null;
+        w.scene.traverse((o) => {
+          if (!o.isMesh || o.material?.name !== "facade") return;
+          const p = o.geometry.attributes.position, idx = o.geometry.index, mw = o.matrixWorld, n = (idx ? idx.count : p.count) / 3;
+          const A = new V(), B = new V(), C = new V(), e1 = new V(), e2 = new V(), nn = new V(), mid = new V();
+          for (let t = 0; t < n; t++) {
+            const ix = (k) => (idx ? idx.getX(t * 3 + k) : t * 3 + k);
+            A.fromBufferAttribute(p, ix(0)).applyMatrix4(mw); B.fromBufferAttribute(p, ix(1)).applyMatrix4(mw); C.fromBufferAttribute(p, ix(2)).applyMatrix4(mw);
+            mid.copy(A).add(B).add(C).multiplyScalar(1 / 3);
+            const d = Math.hypot(mid.x - b.x, mid.z - b.z); if (d > 90 || d < 8) continue;
+            nn.crossVectors(e1.subVectors(B, A), e2.subVectors(C, A)); const area = nn.length() / 2; nn.normalize();
+            if (Math.abs(nn.y) > .05) continue;
+            const hgt = Math.max(A.y, B.y, C.y) - Math.min(A.y, B.y, C.y), wid = Math.hypot(Math.max(A.x, B.x, C.x) - Math.min(A.x, B.x, C.x), Math.max(A.z, B.z, C.z) - Math.min(A.z, B.z, C.z));
+            if (hgt < minH || wid < 12 || (b.x - mid.x) * nn.x + (b.z - mid.z) * nn.z <= 0) continue;
+            const score = d - area / 200; if (!best || score < best.score) best = { score, mid: mid.clone(), n: nn.clone(), low: Math.min(A.y, B.y, C.y) };
+          }
+        });
+        if (!best) return { error: "no façade near enough" };
+        const a = ang * Math.PI / 180, nx = best.n.x * Math.cos(a) - best.n.z * Math.sin(a), nz = best.n.x * Math.sin(a) + best.n.z * Math.cos(a), c = m.camera;
+        c.position.set(best.mid.x + nx * dist, best.low + 1.7, best.mid.z + nz * dist); c.lookAt(best.mid.x, best.low + 5, best.mid.z); c.updateMatrixWorld();
+        w.scene.updateMatrixWorld(true); m.renderer.render(w.scene, c);
+        wall = [Math.round(best.mid.x), Math.round(best.mid.z)];
+      }
+      return { wall, hour: +m.state.hour.toFixed(2), world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), frameMs, triangles, calls };
     }, s));
     // The world alone: the clock bar, minimap and hints change with every UI edit and are not
     // what is judged (JUDGE_HUD=1 keeps them).
@@ -86,7 +123,7 @@ for (const s of spots) {
     if (hud) await hud.evaluate((el) => el.remove());
     // Leave the view as the visitor would find it.
     await page.evaluate(() => { const w = window.__mufu.city.world; if (w.view !== "third") w.toggleView(); });
-    console.log(`${rec.error ? "FAIL" : "ok  "} ${s.id}: ${JSON.stringify({ world: rec.world, at: rec.at, stepMs: rec.stepMs, triangles: rec.triangles, calls: rec.calls, error: rec.error })}`);
+    console.log(`${rec.error ? "FAIL" : "ok  "} ${s.id}: ${JSON.stringify({ world: rec.world, at: rec.at, stepMs: rec.stepMs, frameMs: rec.frameMs, triangles: rec.triangles, calls: rec.calls, error: rec.error })}`);
   } catch (e) {
     rec.error = e.message.slice(0, 200);
     console.log(`FAIL ${s.id}: ${rec.error}`);
