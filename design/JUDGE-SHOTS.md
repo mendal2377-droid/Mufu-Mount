@@ -28,7 +28,7 @@ cost, and the tally. A change to the look ships only if it wins or ties its spot
 
 ## The spots
 
-Sixteen, chosen to cover what changes to the look touch: the city's street by day, at night, in rain
+Eighteen, chosen to cover what changes to the look touch: the city's street by day, at night, in rain
 and close up at eye height; each walk-in world from where the visitor lands; dusk, snow, spring and
 autumn. Each is a map place, a spawn, an hour, a sky and a season (tests/judge-shots.mjs, SPOTS).
 
@@ -48,6 +48,8 @@ autumn. Each is a map place, a spawn, an hour, a sky and a season (tests/judge-s
 | qixia-autumn | Qixia Temple | autumn 16:00 |
 | bridge-dusk | the Yangtze Bridge's south bridgehead | summer, as the place opens |
 | niushou | Niushou Mountain | summer 10:00 |
+| xinjiekou-cars-dusk | from the visitor's eyes at Xinjiekou, at the nearest car 15-45 m off | autumn 18:00 |
+| xinjiekou-cars-day | the same, a car 12-35 m off | summer 13:00 |
 | wutang-wall | a block of flats at Wutang Square, 5 m off, looking up it | summer 15:00 |
 | wutang-wall-night | the same block, 9 m off | autumn 20:30 |
 

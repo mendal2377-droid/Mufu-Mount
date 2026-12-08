@@ -101,3 +101,16 @@ night keep a third of their glow on the reveals.
   runs differ by about 10 ms). No measurable cost.
 - **Not done:** the landmark worlds' buildings (their own models, not this façade shader); the skyline
   towers' painted windows; window sills that stand proud of the wall.
+
+## Night streets, step 1 (8 December 2026): cars' shadows and lamps
+
+- Every car has a contact shadow on the road (solid under the body, fading within half a metre,
+  darker under each wheel); before, cars cast no shadow and floated. From dusk, head and tail lamps
+  glow on the body, a dipped beam's pool lies 16 m ahead and red tail light behind (sizes and
+  amounts ours). src/world-traffic.js shadeGeometry, lightsGeometry; lamps follow the city's night
+  and sunset light (src/nanjing.js).
+- Checked: tests/traffic-browser.mjs "car lamps" (every car with its shadow at noon and at 21:30,
+  lamps lit only at night) and the rest of that test; unit tests. Judge views xinjiekou-cars-dusk
+  and -day added (the camera on the nearest car); traffic is random, so framing differs per run.
+- Not done: the judge's car views put the camera inside the visitor's head (hide the visitor for
+  them); step 2, lamp and car-light reflections on wet roads.

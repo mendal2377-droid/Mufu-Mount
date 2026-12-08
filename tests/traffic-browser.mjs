@@ -17,6 +17,7 @@
 //   cost       the per-frame update at 8:30 at Xinjiekou, median under 6 ms
 //   off the hills  round the Mausoleum's stair no vehicle stands off the built road (roads the world
 //              did not build as carriageway carry no traffic)
+//   car lamps  every car drawn with its shadow on the road; its lamps lit at 21:30 and dark at noon
 // Shots: test-results/shots/traffic-<name>.png. Time is driven with __mufu.step.
 //
 //   MUFU_TEST_URL=http://localhost:4191/ node tests/traffic-browser.mjs
@@ -156,6 +157,17 @@ try {
     return { n, off, bad, ways: w.traffic.ways.length }; });
   check("off the hills", hill.off === 0, `${hill.n} vehicles drawn round the Mausoleum's stair, ${hill.off} off the built road ${JSON.stringify(hill.bad)}; ${hill.ways} roads carry traffic`);
 
+  // Every car drawn with its shadow on the road; its lamps on after dark and off by day.
+  const lamps = await page.evaluate(() => { const m = window.__mufu, w = m.city.world, out = {};
+    w.placeAt(w.spawn("xinjiekou"));
+    for (const [k, h] of [["noon", 12], ["night", 21.5]]) { m.setClock(h, { sky: "clear", season: "autumn" }); m.step(80, .1);
+      const meshes = []; w.scene.traverse((o) => { if (o.isInstancedMesh && o.name === "Street traffic") meshes.push(o); });
+      const cars = w.traffic.stats.cars, shade = meshes.filter((o) => o.material.blending === 1 && o.material.vertexColors && o.material.transparent).reduce((a, o) => a + o.count, 0);
+      const lit = meshes.filter((o) => o.material.blending === 2).filter((o) => o.visible).reduce((a, o) => a + o.count, 0);
+      out[k] = { cars, shade, lit, on: +w.traffic.stats.lights.toFixed(2) }; }
+    return out; });
+  check("car lamps", lamps.noon.shade === lamps.noon.cars && lamps.night.shade === lamps.night.cars && lamps.noon.lit === 0 && lamps.night.lit === lamps.night.cars && lamps.night.on > .9,
+    `noon: ${lamps.noon.cars} cars, ${lamps.noon.shade} shadows, ${lamps.noon.lit} lit (lamps ${lamps.noon.on}); 21:30: ${lamps.night.cars} cars, ${lamps.night.shade} shadows, ${lamps.night.lit} lit (lamps ${lamps.night.on})`);
   check("no page errors", errors.length === 0, JSON.stringify(errors.slice(0, 3)));
 } finally {
   await browser.close();

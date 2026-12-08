@@ -19,6 +19,8 @@ import { execSync } from "node:child_process";
 // A spot with wall: [least height, metres out, degrees off its normal] stands close to the nearest
 // tall façade facing the spawn, at eye height, looking up it: details a few metres off (window
 // recesses, paint) that a street view at 60 m and more cannot show. Drawn without post-processing.
+// A spot with cars: [near, far] looks from the visitor's eyes at the nearest car between near and far
+// metres off (traffic arrives at random, so which car differs from run to run); drawn the same way.
 const SPOTS = [
   { id: "xinjiekou-day", place: "zifeng", spawn: "xinjiekou", hour: 11, sky: "clear", season: "summer" },
   { id: "xinjiekou-eye", place: "zifeng", spawn: "xinjiekou", hour: 15, sky: "clear", season: "autumn", view: "first" },
@@ -34,6 +36,8 @@ const SPOTS = [
   { id: "qixia-autumn", place: "qixia", spawn: "qixia", hour: 16, sky: "clear", season: "autumn" },
   { id: "bridge-dusk", place: "bridge", spawn: "bridge", mood: "sunset", sky: "clear", season: "summer" },
   { id: "niushou", place: "niushou", spawn: "niushou", hour: 10, sky: "clear", season: "summer" },
+  { id: "xinjiekou-cars-dusk", place: "zifeng", spawn: "xinjiekou", hour: 18, sky: "clear", season: "autumn", cars: [15, 45] },
+  { id: "xinjiekou-cars-day", place: "zifeng", spawn: "xinjiekou", hour: 13, sky: "clear", season: "summer", cars: [12, 35] },
   { id: "wutang-wall", place: "zifeng", spawn: "wutang", hour: 15, sky: "clear", season: "summer", wall: [15, 5, 25] },
   { id: "wutang-wall-night", place: "zifeng", spawn: "wutang", hour: 20.5, sky: "clear", season: "autumn", wall: [15, 9, 40] },
 ];
@@ -65,6 +69,11 @@ for (const s of spots) {
   try {
     await page.evaluate((place) => { window.__mufu.paused = true; window.__mufu.city.enter(place); }, s.place);
     await page.waitForFunction((place) => { const c = window.__mufu.city; return c.selected?.id === place && c.world?.body; }, s.place, { timeout: 600000 });
+    // The traffic, the walkers and their figures load on their own after the world: the settling below
+    // runs as one script, during which nothing that is still downloading can arrive, so wait for them
+    // (a world without streets or ways never has them: on after 20 s).
+    await page.evaluate(() => window.__mufu.step(2, 0.1));
+    await page.waitForFunction(() => { const w = window.__mufu.city.world; return w.traffic && w.people?.figures; }, null, { timeout: 20000 }).catch(() => {});
     Object.assign(rec, await page.evaluate((s) => {
       const m = window.__mufu, w = m.city.world;
       // The same start every time: the clock set, the visitor placed, the camera settled.
@@ -114,7 +123,17 @@ for (const s of spots) {
         w.scene.updateMatrixWorld(true); m.renderer.render(w.scene, c);
         wall = [Math.round(best.mid.x), Math.round(best.mid.z)];
       }
-      return { wall, hour: +m.state.hour.toFixed(2), world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), frameMs, triangles, calls };
+      let car = null;
+      if (s.cars && w.traffic) {
+        const [near, far] = s.cars, b = w.body, eye = { x: b.x, y: b.y + 1.7, z: b.z };
+        let best = null;
+        for (const [k, x, y, z] of w.traffic.positions()) { if (k !== "car") continue; const d = Math.hypot(x - eye.x, z - eye.z); if (d >= near && d <= far && (!best || d < best.d)) best = { d, x, y, z }; }
+        if (!best) return { error: `no car ${near}-${far} m off` };
+        const c = m.camera; c.position.set(eye.x, eye.y, eye.z); c.lookAt(best.x, best.y + .8, best.z); c.updateMatrixWorld();
+        w.scene.updateMatrixWorld(true); m.renderer.render(w.scene, c);
+        car = Math.round(best.d);
+      }
+      return { car, wall, hour: +m.state.hour.toFixed(2), world: w.id, at: [Math.round(w.body.x), Math.round(w.body.z)], stepMs: +ms.toFixed(1), frameMs, triangles, calls };
     }, s));
     // The world alone: the clock bar, minimap and hints change with every UI edit and are not
     // what is judged (JUDGE_HUD=1 keeps them).

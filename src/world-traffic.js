@@ -92,7 +92,63 @@ function along(w, s, dir, off, out) {
 }
 
 /** Load the roads and make the traffic for a world; null for a world without streets.json. */
-export async function createWorldTraffic({world}) {
+// Each car's own shadow where it meets the road, and its lamps after dark (design/CHONGQING-STUDY.md,
+// night streets). Cars cast no shadow map, and without the dark patch under them they floated on the
+// road. Built for one body type's length L and width W, along +z (the car's front).
+// The contact shadow: solid under the body, fading out within about half a metre round it, and a
+// darker spot under each wheel (amounts ours).
+export function shadeGeometry(L, W) {
+  const pos = [], col = [], quad = (pts, a) => {
+    for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(pts[i][0], .03, pts[i][1]); col.push(0, 0, 0, a[i]); }
+  };
+  const ix = W * .44, iz = L * .46, ox = W * .5 + .45, oz = L * .5 + .5, A = .5;
+  quad([[-ix, -iz], [-ix, iz], [ix, iz], [ix, -iz]], [A, A, A, A]);
+  // The fading ring: four trapezoids from the solid edge out.
+  const inner = [[-ix, -iz], [-ix, iz], [ix, iz], [ix, -iz]], outer = [[-ox, -oz], [-ox, oz], [ox, oz], [ox, -oz]];
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quad([inner[i], outer[i], outer[j], inner[j]], [A, 0, 0, A]); }
+  const wx = W * .5 - .28, wz = L * .31;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) quad([[sx * wx - .14, sz * wz - .32], [sx * wx - .14, sz * wz + .32], [sx * wx + .14, sz * wz + .32], [sx * wx + .14, sz * wz - .32]], [.35, .35, .35, .35]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return g;
+}
+// The lamps after dark: two headlamps and two tail lamps on the body (bright enough for the bloom to
+// soften), the dipped beam's pool on the road ahead, 16 m long and spreading to 5 m, and the tail
+// lamps' red on the road behind. Sizes and amounts ours; dipped beams in a lit city.
+export function lightsGeometry(L, W, belt) {
+  const pos = [], col = [], h = L / 2;
+  const tri = (a, b, c) => { for (const v of [a, b, c]) { pos.push(v[0], v[1], v[2]); col.push(v[3], v[4], v[5], v[6]); } };
+  const rect = (p, q, r, t) => { tri(p, q, r); tri(p, r, t); };
+  const head = [2.4, 2.2, 1.9], tail = [2.2, .16, .1];
+  for (const sx of [-1, 1]) {
+    const x = sx * (W / 2 - .32), y = belt - .3;
+    rect([x - .15, y - .07, h + .03, ...head, 1], [x + .15, y - .07, h + .03, ...head, 1], [x + .15, y + .07, h + .03, ...head, 1], [x - .15, y + .07, h + .03, ...head, 1]);
+    const tx = sx * (W / 2 - .26), ty = belt - .22;
+    rect([tx + .16, ty - .06, -h - .03, ...tail, 1], [tx - .16, ty - .06, -h - .03, ...tail, 1], [tx - .16, ty + .06, -h - .03, ...tail, 1], [tx + .16, ty + .06, -h - .03, ...tail, 1]);
+  }
+  // A pool on the road: rows from near to far, each fading to nothing at its sides.
+  const pool = (z0, z1, w0, w1, c, a0) => {
+    const rows = 5;
+    for (let i = 0; i < rows; i++) {
+      const f0 = i / rows, f1 = (i + 1) / rows, za = z0 + (z1 - z0) * f0, zb = z0 + (z1 - z0) * f1;
+      const wa = (w0 + (w1 - w0) * f0) / 2, wb = (w0 + (w1 - w0) * f1) / 2, aa = a0 * (1 - f0) ** 1.5, ab = a0 * (1 - f1) ** 1.5;
+      const P = (x, z, a) => [x, .05, z, ...c, a];
+      // Middle strip, then a fading strip each side.
+      rect(P(-wa * .5, za, aa), P(wa * .5, za, aa), P(wb * .5, zb, ab), P(-wb * .5, zb, ab));
+      rect(P(wa * .5, za, aa), P(wa, za, 0), P(wb, zb, 0), P(wb * .5, zb, ab));
+      rect(P(-wa, za, 0), P(-wa * .5, za, aa), P(-wb * .5, zb, ab), P(-wb, zb, 0));
+    }
+  };
+  pool(h + .3, h + 16, W * .8, 5, [1, .86, .62], .42);
+  pool(-h - .1, -h - 3.2, W * .9, W * 1.2, [.9, .08, .04], .38);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  return g;
+}
+
+export async function createWorldTraffic({world, lightsOn = null}) {
   const data = await fetch(`/scenes/${world.id}/streets.json`).then(r => (r.ok ? r.json() : null)).catch(() => null);
   if (!data) return null;
   // Only roads the world built as carriageway: OSM maps roads over Purple Mountain's slopes and the
@@ -118,11 +174,19 @@ export async function createWorldTraffic({world}) {
   let own = false;
   try { own = localStorage.getItem('mufu-cars') === 'own'; } catch { /* storage blocked: Kenney's */ }
   const kenney = own ? null : await loadCarModels().catch(e => { console.warn('Car models did not load; drawing the generated ones.', e); return null; });
+  const shadeMat = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
+  const lightsMat = new THREE.MeshBasicMaterial({vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3});
   const kinds = BODY_TYPES.map(([name, share]) => {
     const m = kenney?.[name] || carModel(name);
     const k = {name, share, paint: new THREE.InstancedMesh(m.paint, toon(0xffffff), CAR_CAP), trim: new THREE.InstancedMesh(m.trim, toon(0xffffff, true), CAR_CAP),
       plates: new THREE.InstancedMesh(m.plates, toon(0xffffff), CAR_CAP), n: 0};
-    k.meshes = [k.paint, k.trim, k.plates];
+    // Its shadow on the road and, after dark, its lamps (above): placed with the car, drawn with it.
+    const dims = BODY_TYPES.find(b => b[0] === name);
+    k.shade = new THREE.InstancedMesh(shadeGeometry(dims[2], dims[3]), shadeMat, CAR_CAP);
+    k.lights = new THREE.InstancedMesh(lightsGeometry(dims[2], dims[3], dims[5]), lightsMat, CAR_CAP);
+    k.shade.renderOrder = 1; k.lights.renderOrder = 2;
+    k.meshes = [k.paint, k.trim, k.plates, k.shade, k.lights];
     return k;
   });
   const shareSum = kinds.reduce((a, k) => a + k.share, 0);
@@ -529,10 +593,14 @@ export async function createWorldTraffic({world}) {
         else if (drawCar(q.id, y)) nc++;
       }
       for (const k of kinds) for (const m of k.meshes) m.count = k.n;
+      // Lamps on from dusk (the city's own night and sunset light, src/main.js), brightening into the night.
+      const on = lightsOn ? Math.min(1, lightsOn()) : 0;
+      lightsMat.color.setScalar(on);
+      for (const k of kinds) k.lights.visible = on > .02;
       bikes.count = bikeTrim.count = riders.count = helmets.count = nb; boxes.count = nd;
       for (const m of meshes) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
       const signals = drawHeads(t, eye);
-      traffic.stats = {cars: nc, bikes: nb, delivery: nd, kinds: Object.fromEntries(kinds.map(k => [k.name, k.n])), lanes: lanes.size, transfers, signals};
+      traffic.stats = {cars: nc, bikes: nb, delivery: nd, lights: on, kinds: Object.fromEntries(kinds.map(k => [k.name, k.n])), lanes: lanes.size, transfers, signals};
     },
     /** Where each drawn car and e-bike stands, for the audit (tests/traffic-browser.mjs). */
     positions() {
