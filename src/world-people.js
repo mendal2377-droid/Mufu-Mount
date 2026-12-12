@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
 import {loadFigures, STRIDE} from './people-figures.js';
+import {uploadInstances} from './instance-upload.js';
 
 // People walking the city's footways, pedestrian streets, paths and steps (item 44, step 4, slice 2;
 // design/STREET-LIFE-PLAN.md). The ways are OSM's (public/scenes/core/paths.json, tools/street-ways.py).
@@ -173,7 +174,7 @@ export async function createWorldPeople({world, lite = null}) {
           n++;
         }
       }
-      for (const k of meshes) { k.count = nc; k.instanceMatrix.needsUpdate = true; if (k.instanceColor) k.instanceColor.needsUpdate = true; }
+      for (const k of meshes) { k.count = nc; uploadInstances(k); }
       if (figures) figures.end(useFig);
       people.stats = {people: n, figures: figs};
     },

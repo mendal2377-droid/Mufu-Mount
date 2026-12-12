@@ -79,6 +79,10 @@ for (const s of spots) {
       // The same start every time: the clock set, the visitor placed, the camera settled.
       m.setClock(s.hour ?? 12, { sky: s.sky, season: s.season });
       if (s.mood) m.setWeather(s.mood);
+      // No snow or wet left from the spot before (snow takes minutes to melt: a lawn shot after the
+      // snow spot came out pale); this spot's own weather builds its own over the settling below.
+      if (m.u?.cover) m.u.cover.value = 0;
+      if (m.u?.wet) m.u.wet.value = 0;
       const at = w.spawn(s.spawn);
       if (!at) return { error: `no spawn ${s.spawn} in ${w.id}` };
       w.placeAt(at);

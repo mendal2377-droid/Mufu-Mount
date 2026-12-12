@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {uploadInstances, uploadFirst} from './instance-upload.js';
 
 // The crowds' figures (src/world-people.js): ten everyday people from Quaternius's Ultimate Animated
 // Character Pack (CC0 1.0), each simplified to 2,500 triangles with its walk baked to FRAMES poses by
@@ -98,7 +99,7 @@ export async function loadFigures({scene, bands, cap = 600}) {
     end(visible) {
       for (const p of people) {
         p.mesh.visible = visible; p.mesh.count = visible ? p.n : 0;
-        p.mesh.instanceMatrix.needsUpdate = true; p.phase.needsUpdate = true; p.skin.needsUpdate = true; p.shirt.needsUpdate = true;
+        if (visible) { uploadInstances(p.mesh, p.n); uploadFirst(p.phase, p.n); uploadFirst(p.skin, p.n); uploadFirst(p.shirt, p.n); }
       }
     },
   };

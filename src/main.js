@@ -1514,7 +1514,11 @@ function animate() {
 // something needs to be inspected without a running animation loop.
 function frame(elapsed) {
   simTime += elapsed;
-  const dt = Math.min(elapsed, 0.1),
+  // Up to 0.2 s a frame: at 0.1 a slow frame (this city runs 12-20 frames a second on a laptop, with
+  // hitches of 150-230 ms) lost half its walking, and the visitor slowed and stuttered just when
+  // the frames did (measured 12 Dec: 1.2-1.5 m/s of the 1.7 walked). Every rate below is a damp or
+  // an integration that holds at this step; the traffic steps itself in tenths.
+  const dt = Math.min(elapsed, 0.2),
     weatherDt = Math.min(elapsed, 0.5),
     t = simTime;
   state.frames++;
@@ -2040,6 +2044,8 @@ canvas.addEventListener("dblclick", () => { if(state.playing && !state.overview)
 canvas.addEventListener("pointerdown", (e) => {
   if (!state.playing || state.overview || controls.isLocked) return;
   drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  // While the mouse is held to look, A and D step sideways rather than turn (src/landmark-world.js walk).
+  state.dragging = true;
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
@@ -2053,8 +2059,8 @@ canvas.addEventListener("pointermove", (e) => {
   drag.x = e.clientX;
   drag.y = e.clientY;
 });
-canvas.addEventListener("pointerup", () => (drag = null));
-canvas.addEventListener("pointercancel", () => (drag = null));
+canvas.addEventListener("pointerup", () => { drag = null; state.dragging = false; });
+canvas.addEventListener("pointercancel", () => { drag = null; state.dragging = false; });
 const moveKeys = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", up: "KeyE", down: "KeyQ" };
 document.querySelectorAll("[data-move]").forEach((b) => {
   b.onpointerdown = (e) => {

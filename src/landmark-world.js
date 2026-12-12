@@ -9,6 +9,7 @@ import {paintedTree} from './painted-trees.js';
 import {createXuanwuLife, shoreField} from './xuanwu-life.js';
 import {addInscriptions} from './inscriptions.js';
 import {tileScene} from './mesh-tiles.js';
+import {uploadInstances} from './instance-upload.js';
 
 // A landmark scene modelled in Blender (blender/build_<id>.py, exported by blender/export_web.py)
 // and streamed on arrival. Unlike the atlas it is in true metres: the walker's eye is 1.65 m, the
@@ -22,6 +23,8 @@ const HARD_MATERIALS = new Set(['granite', 'granite_shade', 'paving', 'paving_jo
   'city_paving', 'canal_stone']);
 const LAWN_MATERIALS = {lawn: 1, pitch: .6, forest_floor: .45};
 const EYE = 1.65, SIT_EYE = 1.15, STEP_UP = .65, WALK = 1.7, RUN = 4.6;
+// Turning with A and D: about 110 degrees a second at full turn (ours, for an easy look round).
+const TURN = 1.9;
 
 // Palette names from design/ART-BIBLE.md; the GLB carries them as material names.
 const PAINT = {
@@ -765,7 +768,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   // Level of detail: near trees (within NEAR_R of the traveller, at most NEAR_CAP of them) get the
   // full painted crown; every other tree is a silhouette of a few triangles in the same colour. All
   // trees at full detail were ~2.6 M triangles in Zhongshan, too heavy for a phone.
-  const NEAR_R = 280, NEAR_CAP = 2500, NEAR_R_LITE = 150;
+  const NEAR_R = 280, NEAR_CAP = 2500, NEAR_R_LITE = 150, LOD_CELL = 64;
   const lodKinds = [];
   let treeTriangles = 0;
   // Street lamps on a carriageway (dual carriageways: one side's pavement lamps fell on the other
@@ -823,7 +826,11 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     const farGeo = silhouetteGeometry(spec), far = new THREE.InstancedMesh(farGeo, spec.lamp ? lampMat : treeMaterial(kind, spec), list.length);
     mats.forEach((m, i) => { far.setMatrixAt(i, m); far.setColorAt(i, cols[i]); });
     far.computeBoundingSphere(); far.name = `trees ${kind} far`; scene.add(far);
-    lodKinds.push({list, mats, cols, near, far, caster, shown: new Set(), slot: new Int32Array(list.length).fill(-1), packed: false});
+    // The trees by 64 m cell, so the half-second pass below looks only at those near the walker (it
+    // went through all 330,000 every time: a 70-140 ms hitch every half second, 12 Dec).
+    const grid = new Map();
+    list.forEach((t, i) => { const key = `${Math.floor(t[1] / LOD_CELL)},${Math.floor(t[3] / LOD_CELL)}`; (grid.get(key) || grid.set(key, []).get(key)).push(i); });
+    lodKinds.push({list, mats, cols, near, far, caster, grid, shown: new Set(), slot: new Int32Array(list.length).fill(-1), packed: false});
     treeTriangles += farGeo.attributes.position.count / 3 * list.length;
   }
   // How far one sees: where the haze is 99 % thick (exp(-(density d)^2) = e^-4.8), on the home page's
@@ -859,33 +866,42 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
           if (dx * dx + dz * dz > s2) continue;
           k.far.setMatrixAt(n, k.mats[i]); if (k.far.instanceColor) k.far.setColorAt(n, k.cols[i]); k.slot[i] = n; n++;
         }
-        k.far.count = n; k.packed = true; k.shown = new Set();
-        k.far.instanceMatrix.needsUpdate = true; if (k.far.instanceColor) k.far.instanceColor.needsUpdate = true;
+        k.far.count = n; k.packed = true; k.shown = new Set(); k.repacked = true;
       }
     } else if (moved) {
       // The home page's view: every far tree again, each in its own slot.
       for (const k of lodKinds) {
         if (!k.packed) continue;
         k.mats.forEach((mm, i) => { k.far.setMatrixAt(i, mm); if (k.far.instanceColor) k.far.setColorAt(i, k.cols[i]); });
-        k.far.count = k.list.length; k.packed = false; k.slot.fill(-1); k.shown = new Set();
-        k.far.instanceMatrix.needsUpdate = true; if (k.far.instanceColor) k.far.instanceColor.needsUpdate = true;
+        k.far.count = k.list.length; k.packed = false; k.slot.fill(-1); k.shown = new Set(); k.repacked = true;
       }
     }
+    const c0 = Math.floor((centre.x - nr) / LOD_CELL), c1 = Math.floor((centre.x + nr) / LOD_CELL);
+    const d0 = Math.floor((centre.z - nr) / LOD_CELL), d1 = Math.floor((centre.z + nr) / LOD_CELL);
     for (const k of lodKinds) {
       const now = new Set();
-      for (let i = 0; i < k.list.length && now.size < NEAR_CAP; i++) {
-        const tr = k.list[i], dx = tr[1] - centre.x, dz = tr[3] - centre.z;
-        if (dx * dx + dz * dz < r2) now.add(i);
+      for (let a = c0; a <= c1 && now.size < NEAR_CAP; a++) for (let b = d0; b <= d1 && now.size < NEAR_CAP; b++) {
+        for (const i of k.grid.get(`${a},${b}`) || []) {
+          const tr = k.list[i], dx = tr[1] - centre.x, dz = tr[3] - centre.z;
+          if (dx * dx + dz * dz < r2) { now.add(i); if (now.size >= NEAR_CAP) break; }
+        }
       }
       // A tree drawn near is hidden among the far ones (at its slot when the far ones are repacked).
-      const slot = (i) => (k.packed ? k.slot[i] : i);
-      for (const i of k.shown) if (!now.has(i) && slot(i) >= 0) k.far.setMatrixAt(slot(i), k.mats[i]);
-      for (const i of now) if (!k.shown.has(i) && slot(i) >= 0) k.far.setMatrixAt(slot(i), ZERO);
+      // Only the slots that changed go to the GPU, unless the far ones were repacked (then their first count).
+      const slot = (i) => (k.packed ? k.slot[i] : i), farM = k.far.instanceMatrix, changed = [];
+      for (const i of k.shown) if (!now.has(i) && slot(i) >= 0) { k.far.setMatrixAt(slot(i), k.mats[i]); changed.push(slot(i)); }
+      for (const i of now) if (!k.shown.has(i) && slot(i) >= 0) { k.far.setMatrixAt(slot(i), ZERO); changed.push(slot(i)); }
       let n = 0;
       for (const i of now) { k.near.setMatrixAt(n, k.mats[i]); k.near.setColorAt(n, k.cols[i]); n++; }
       k.near.count = n; k.caster.count = n;
-      k.near.instanceMatrix.needsUpdate = true; if (k.near.instanceColor) k.near.instanceColor.needsUpdate = true;
-      k.far.instanceMatrix.needsUpdate = true;
+      uploadInstances(k.near, n);
+      if (k.repacked) { uploadInstances(k.far, k.far.count); k.repacked = false; }
+      else if (changed.length) {
+        farM.clearUpdateRanges();
+        if (changed.length > 400) { const lo = Math.min(...changed), hi = Math.max(...changed); farM.addUpdateRange(lo * 16, (hi - lo + 1) * 16); }
+        else for (const q of changed) farM.addUpdateRange(q * 16, 16);
+        farM.needsUpdate = true;
+      }
       k.shown = now;
     }
   }
@@ -1089,6 +1105,9 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   traveller.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const body = new THREE.Vector3(), lastBody = new THREE.Vector3();
   let heading = 0, speed = 0, seated = null, glide = null, view = 'third', mode = 'walk', ride = null;
+  // Walking's eased speed and turn (world.walk), and the way the visitor last walked (easing out goes on along it).
+  let walkV = 0, turnV = 0;
+  const walkDir = new THREE.Vector3(0, 0, 1);
   // Ways to explore: on foot, by bike (wherever one can walk: roads, pavements, plazas) or by boat
   // (anywhere on water.bin). Bike and boat steer like vehicles: W forward, A/D turn.
   let vehicle = 'walk', vspeed = 0, steerLean = 0;
@@ -1385,7 +1404,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     // Stand at a spawn facing its look point; the caller has already set the camera's rotation.
     placeAt(s) {
       body.fromArray(s.feet); lastBody.copy(body); heading = Math.atan2(s.look[0] - s.feet[0], s.look[2] - s.feet[2]);
-      seated = null; glide = null; mode = 'walk';
+      seated = null; glide = null; mode = 'walk'; walkV = 0; turnV = 0;
       // Arriving anywhere is on foot: a boat kept from before hovered over the new place's ground
       // (a taxi is left parked where it was: src/world-taxi.js).
       if (vehicle === 'boat' || vehicle === 'car') { vehicle = 'walk'; vspeed = 0; }
@@ -1536,7 +1555,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     sit(seat) { seated = {seat, from: body.clone(), t: 0}; mode = 'sit'; },
     stand() { if (seated) { seated = null; mode = 'walk'; } },
     // Free walking relative to where the camera looks; the traveller turns to face the way they go.
-    walk(camera, keys, dt) {
+    walk(camera, keys, dt, strafe = false) {
       const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
       const side = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
       const fast = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -1556,14 +1575,36 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
         return false;
       }
       let moved = false;
-      if (forward || side) {
+      // Turning with the keys (the owner: "hard to move"; with the keyboard alone the view never turned,
+      // and A and D slid the visitor sideways along the screen). A and D turn the visitor and the
+      // camera together, easing in and out, as the bike and the taxi steer; while the mouse is held
+      // or captured (strafe), they step sideways instead, as in any mouse-and-keyboard game.
+      const turning = !strafe && side !== 0;
+      turnV = THREE.MathUtils.damp(turnV, turning ? -side * TURN : 0, turning ? 7 : 10, dt);
+      if (Math.abs(turnV) > 1e-3) camera.rotation.y += turnV * dt;
+      const sideMove = strafe ? side : 0;
+      // Speed eases up and down (about a fifth of a second each way) rather than starting and
+      // stopping dead; walking backwards is slower.
+      const wantSpeed = forward > 0 || sideMove ? (fast ? RUN : WALK) : forward < 0 ? WALK * .7 : 0;
+      walkV = THREE.MathUtils.damp(walkV, wantSpeed, wantSpeed > walkV ? 9 : 12, dt);
+      if (forward || sideMove) {
         camera.getWorldDirection(camDir); camDir.y = 0; camDir.normalize();
         const right = new THREE.Vector3().crossVectors(camDir, up);
-        const dir = camDir.clone().multiplyScalar(forward).addScaledVector(right, side).normalize();
-        const want = Math.atan2(dir.x, dir.z);
+        walkDir.copy(camDir).multiplyScalar(forward).addScaledVector(right, sideMove).normalize();
+        // Backing up: the visitor keeps facing the camera's way rather than spinning round.
+        const face = forward < 0 && !sideMove ? camDir : walkDir;
+        const want = Math.atan2(face.x, face.z);
         let dh = want - heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
         heading += dh * (1 - Math.exp(-dt * 10));
-        dir.multiplyScalar((fast ? RUN : WALK) * dt);
+      } else if (turning) {
+        // Turning on the spot: the visitor turns with the view.
+        camera.getWorldDirection(camDir);
+        const want = Math.atan2(camDir.x, camDir.z);
+        let dh = want - heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+        heading += dh * (1 - Math.exp(-dt * 8));
+      }
+      if (walkV > .02) {
+        const dir = walkDir.clone().multiplyScalar(walkV * dt);
         const from = {x: body.x, z: body.z};
         // Blocked: slide along whichever way is free, at least half the step, so a walker brushing a
         // trunk's corner slips past instead of creeping to a stop (the slide shrank to nothing as

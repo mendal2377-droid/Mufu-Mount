@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {uploadInstances} from './instance-upload.js';
 
 // Birds in the city (item 44, step 4, slice 3; design/STREET-LIFE-PLAN.md, "Birds").
 //
@@ -428,7 +429,7 @@ export function createWorldBirds({world, season}) {
       updateLake(t, hour, eye);
       let n = 0;
       for (const k of Object.values(kinds)) {
-        for (const m of [k.body, k.wing]) { m.count = k.n; m.instanceMatrix.needsUpdate = true; }
+        for (const m of [k.body, k.wing]) { m.count = k.n; uploadInstances(m); }
         n += k.n;
       }
       birds.stats = {birds: n, flying, ...Object.fromEntries(Object.entries(kinds).map(([name, k]) => [name, k.n]))};

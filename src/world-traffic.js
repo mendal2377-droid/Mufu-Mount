@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {BODY_TYPES, carModel, bikeModel, loadCarModels} from './traffic-models.js';
 import {Lane, CYCLE, STOP_BACK, aspect} from './traffic-sim.js';
+import {uploadInstances} from './instance-upload.js';
 
 // Cars and e-bikes on the city's roads (item 44, step 4, slice 1; design/STREET-LIFE-PLAN.md, where
 // every number below has its source or is marked as ours). The roads are OSM's drivable surface ways
@@ -318,7 +319,7 @@ export async function createWorldTraffic({world, lightsOn = null}) {
       lamps.forEach((m, k) => { m.setMatrixAt(n, HM); m.instanceColor.array.set(k === lit ? lampOn[k] : lampOff[k], n * 3); });
       n++;
     }
-    for (const m of signalMeshes) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const m of signalMeshes) { m.count = n; uploadInstances(m); }
     return n;
   }
 
@@ -598,7 +599,8 @@ export async function createWorldTraffic({world, lightsOn = null}) {
       lightsMat.color.setScalar(on);
       for (const k of kinds) k.lights.visible = on > .02;
       bikes.count = bikeTrim.count = riders.count = helmets.count = nb; boxes.count = nd;
-      for (const m of meshes) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      // The lamps' mesh only while lit (it is not drawn by day).
+      for (const m of meshes) if (m.visible) uploadInstances(m);
       const signals = drawHeads(t, eye);
       traffic.stats = {cars: nc, bikes: nb, delivery: nd, lights: on, kinds: Object.fromEntries(kinds.map(k => [k.name, k.n])), lanes: lanes.size, transfers, signals};
     },

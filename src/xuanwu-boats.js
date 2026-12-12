@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
+import {uploadInstances} from './instance-upload.js';
 
 // Boats out on Xuanwu Lake (item 44, step 4, slice 2; design/STREET-LIFE-PLAN.md). The park's map
 // lists pleasure boats, kayaks, paddleboards, dragon boats and rowing boats, kayaks from 9:00 to 17:00
@@ -119,7 +120,7 @@ export function createXuanwuBoats({world}) {
         k.n++;
       }
       let n = 0;
-      for (const k of Object.values(kinds)) { for (const m of k.meshes) { m.count = k.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } n += k.n; }
+      for (const k of Object.values(kinds)) { for (const m of k.meshes) { m.count = k.n; uploadInstances(m); } n += k.n; }
       boats.stats = {boats: n, out: want};
     },
   };

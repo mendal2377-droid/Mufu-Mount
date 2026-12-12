@@ -188,7 +188,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     // Pins and menus arrive by paraglider: the descent shows the whole place and hides any
     // remaining load. Programmatic entry (tests, debug) lands at once.
     if(opts.drop){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
-    else{w.placeAt(s);toast(`${p.name} ${p.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
+    else{w.placeAt(s);toast(`${p.name} ${p.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
   }
   const bounds=new THREE.Box3().setFromPoints(built.rings.flat().map(p=>new THREE.Vector3(...p))).expandByScalar(500);
   const $=s=>document.querySelector(s),records=[];
@@ -398,7 +398,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
         ...ahead.map(a=>[stopName(a.stop),busMin(a.seconds),()=>board({line:o.line,run:o.run,dest:a.stop})])]);}]);
     if(lines.length>1)lines.push(['Whichever comes first','',()=>board({line:null})]);
     busList(stopName(near.stop),lines);}
-  const busOff=stop=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');toast(`Off at ${stopName(stop)} · WASD walk`);};
+  const busOff=stop=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');toast(`Off at ${stopName(stop)} · W walk · A D turn`);};
   function openRidePick(){const ahead=world.transit.stopsAhead();if(!ahead.length||!$('#bus-pick'))return false;
     busList('Where to get off?',ahead.map((a,n)=>[(n?'':'Next stop: ')+stopName(a.stop),busMin(a.seconds),
       ()=>{if(n)world.rideTo(a.stop,busOff);else world.getOffBus(busOff);toast(n?`Getting off at ${a.stop.en}`:'Getting off at the next stop');}]));
@@ -408,14 +408,14 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       onStation:(st,last)=>toast(last?(mufu?`Arriving · ${st.en} ${st.name} · Mufu Mountain is above the station`:`Arriving · ${st.en} ${st.name}`):`${st.en} ${st.name}`),
       arrive:x=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');
         // Mufu Mountain is merged into the city: off at Shangyuanmen, walk up onto it.
-        toast(mufu?`${x.stop.en} · Mufu Mountain · the promenade and the hike start just north · WASD walk`:`${x.stop.en} ${x.stop.name} · ${x.line.en} · WASD walk`);}});
+        toast(mufu?`${x.stop.en} · Mufu Mountain · the promenade and the hike start just north · W walk · A D turn`:`${x.stop.en} ${x.stop.name} · ${x.line.en} · W walk · A D turn`);}});
     if(s)toast(world.view==='first'?`${e.line.en} · to ${to.en} · V to see the line from above`:`${e.line.en} · to ${to.en} · underground, seen from above · V to ride in the carriage`);}
   function frameWorld(dt,t,weather){
     lastWeather=weather;
     const way=state.flying?'fly':world.vehicle;if(way!==lastWay){lastWay=way;showWays();}
     if(music?.playing&&!world.seated&&!world.riding)music.stop();
     music?.update();
-    if(world.gliding&&(keys.size>0||worldSkip)){world.endGlide();toast(`${selected.name} ${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
+    if(world.gliding&&(keys.size>0||worldSkip)){world.endGlide();toast(`${selected.name} ${selected.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
     worldSkip=false;
     const wasGliding=world.gliding;
     world.frame(dt,t,weather,cityDirection,camera);
@@ -432,11 +432,12 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     if(wasGliding&&!world.gliding){
       // Touchdown: level the chase camera behind the traveller, looking where they ran out.
       camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');
-      toast(`${selected.name} ${selected.zh} · WASD walk · Shift run · F sit · V view · K glide`);}
+      toast(`${selected.name} ${selected.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
     // Gliding in and flying are not travelling: an ordered journey starts again (src/world-journeys.js).
     if(world.gliding){world.journeys?.interrupt();world.placeCamera(camera,dt);state.moving=false;return false;}
     if(state.flying){world.journeys?.interrupt();state.moving=world.fly(camera,keys,dt,worldBounds);world.placeCamera(camera,dt);return false;}
-    state.moving=world.walk(camera,keys,dt);
+    // A and D turn; with the mouse held or captured to look, they step sideways (src/landmark-world.js walk).
+    state.moving=world.walk(camera,keys,dt,!!(state.dragging||controls?.isLocked));
     world.placeCamera(camera,dt);
     // Keepsake lanterns: found by walking or riding the bike into them, not from a bus, train or boat.
     const ks=world.keepsakes;
@@ -455,7 +456,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     // Off at a stop (set once per world): say where, and whether it is the end of the line. Bus 34
     // runs on from Zhongshan Gate to the Mausoleum on Purple Mountain, in the city itself.
     if(world.transit&&!world.onAlight)world.onAlight=(st,last,line)=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');
-      toast(last?`Terminus · ${st.en} · everyone off · WASD walk`:`Off at ${st.en} · WASD walk`);};
+      toast(last?`Terminus · ${st.en} · everyone off · W walk · A D turn`:`Off at ${st.en} · W walk · A D turn`);};
     if(t-lastSeatHint>6&&!world.seated){const gate=world.nearestGate();
       if(gate){lastSeatHint=t;toast(`Moon gate · F to glide to ${world.label(gate.target)}`);}
       else if(world.nearestBell()){lastSeatHint=t;toast('Temple bell · F to ring it');}
@@ -508,7 +509,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       $('#walk-environment').hidden=false;$('#walk-menu').hidden=false;$('#walk-places').hidden=false;$('#back-to-plan').hidden=false;
       // atlas: stay in the atlas even where a landmark has its own world (the wind run starts at the bridge).
       if(WORLDS[id]&&!opts.atlas){arrival=null;enterWorld(p,opts);return;}
-      if(!arrival)toast(`${p.name} ${p.zh} · WASD to walk · Drag to look · N map · K to fly`);},
+      if(!arrival)toast(`${p.name} ${p.zh} · W walk · A D turn · drag to look · N map · K to fly`);},
     leave(){if(!active)return;exitWorld();flying(false);$('#walk-places').hidden=true;$('#city-places')?.close();active=false;reset();baseScene.add(camera);postfx.setScene(baseScene);
       $('#nanjing-home').hidden=true;$('#city-menu').close();document.body.classList.remove('city-mode');
       $('.brand span').innerHTML='Mufu <small>Choose a place to wander.</small>';$('.brand').setAttribute('aria-label','Mufu home');},
@@ -544,7 +545,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
         const interrupted=keys.size>0||arrival.skip;
         arrival.t+=dt;
         if(interrupted||arrival.t>=arrival.flight.seconds){const p=arrival.p;arrival=null;setArrivalCamera(camera,p.spawn,p.look);
-          toast(`${p.name} ${p.zh} · WASD to walk · Drag to look · N map · K to fly`);}
+          toast(`${p.name} ${p.zh} · W walk · A D turn · drag to look · N map · K to fly`);}
         else{const pos=arrival.flight.at(arrival.t);pos[1]=Math.max(pos[1],ground(pos[0],pos[2])+6);
           camera.position.fromArray(pos);camera.lookAt(...arrival.look);camera.rotation.z=0;}
         state.moving=false;return false;

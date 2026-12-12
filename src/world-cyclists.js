@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
+import {uploadInstances} from './instance-upload.js';
 
 // Cyclists on the city's leisure cycleways (item 44, step 4, slice 4; design/STREET-LIFE-PLAN.md).
 //
@@ -186,8 +187,8 @@ export async function createWorldCyclists({world}) {
         }
       }
       let n = 0;
-      for (const M of Object.values(meshes)) { for (const part of [M.frame, M.fixed, M.kit]) { part.count = M.n; part.instanceMatrix.needsUpdate = true; part.instanceColor.needsUpdate = true; } n += M.n; }
-      for (const m of [thighs, shins]) { m.count = legs; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+      for (const M of Object.values(meshes)) { for (const part of [M.frame, M.fixed, M.kit]) { part.count = M.n; uploadInstances(part); } n += M.n; }
+      for (const m of [thighs, shins]) { m.count = legs; uploadInstances(m); }
       cyclists.stats = {riders: n, sport: meshes.sport.n, city: meshes.city.n};
     },
     /** Where each drawn rider is and which way it faces, for the audit: [kind, x, y, z, fx, fz]. */
