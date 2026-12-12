@@ -18,3 +18,23 @@ export function uploadInstances(mesh, n = mesh.count) {
   uploadFirst(mesh.instanceMatrix, n);
   uploadFirst(mesh.instanceColor, n);
 }
+
+// Things drawn only in or near the camera's view (they are all still simulated): the street traffic
+// was a million triangles a frame, drawn behind the camera as much as before it (a census at Xinjiekou,
+// 12 Dec). view: the camera's forward along the ground, unit length, or null to draw all (a steep look
+// down from the air). Within NEAR metres everything is drawn (a third-person camera stands behind
+// the visitor; things beside the visitor are in shot). VIEW_COS: about 72 degrees each side of
+// ahead, past the widest screen's half view with a margin for turning.
+const NEAR = 30, VIEW_COS = .3;
+export function inView(view, dx, dz) {
+  if (!view) return true;
+  const d2 = dx * dx + dz * dz;
+  return d2 < NEAR * NEAR || dx * view.x + dz * view.z > VIEW_COS * Math.sqrt(d2);
+}
+/** The camera's forward along the ground for inView, or null when it looks steeply down. */
+export function groundView(camera, out = {x: 0, z: 0}) {
+  const e = camera.matrixWorld.elements, fx = -e[8], fz = -e[10], h = Math.hypot(fx, fz);
+  if (h < .35) return null;
+  out.x = fx / h; out.z = fz / h;
+  return out;
+}

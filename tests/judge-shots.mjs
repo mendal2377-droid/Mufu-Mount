@@ -87,6 +87,9 @@ for (const s of spots) {
       if (!at) return { error: `no spawn ${s.spawn} in ${w.id}` };
       w.placeAt(at);
       if ((s.view || "third") !== w.view) w.toggleView();
+      // A camera placed by the spot (cars, wall) looks elsewhere than the walking view: draw every car
+      // and walker, not only those in the walking view (src/instance-upload.js inView).
+      for (const k of ["traffic", "people"]) if (w[k]) w[k].cull = !(s.cars || s.wall);
       // Long enough for wet ground, snow cover and the camera's ease to settle (rates in src/main.js).
       m.step(600, 0.1);
       // Indicative cost: the time for 20 frames of simulation and draw calls (the GPU's own time is not counted).

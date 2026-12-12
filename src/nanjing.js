@@ -22,6 +22,7 @@ import {createWorldNav} from './world-nav.js';
 import {createWorldTaxi} from './world-taxi.js';
 import {createRadio} from './radio.js';
 import {createAtlasMap} from './atlas-map.js';
+import {groundView} from './instance-upload.js';
 
 // A separate illustrated atlas: its compressed map coordinates must never be
 // confused with the photo-informed, unregistered Mufu reconstruction.
@@ -410,6 +411,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
         // Mufu Mountain is merged into the city: off at Shangyuanmen, walk up onto it.
         toast(mufu?`${x.stop.en} · Mufu Mountain · the promenade and the hike start just north · W walk · A D turn`:`${x.stop.en} ${x.stop.name} · ${x.line.en} · W walk · A D turn`);}});
     if(s)toast(world.view==='first'?`${e.line.en} · to ${to.en} · V to see the line from above`:`${e.line.en} · to ${to.en} · underground, seen from above · V to ride in the carriage`);}
+  const viewDir={x:0,z:0};
   function frameWorld(dt,t,weather){
     lastWeather=weather;
     const way=state.flying?'fly':world.vehicle;if(way!==lastWay){lastWay=way;showWays();}
@@ -419,8 +421,10 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     worldSkip=false;
     const wasGliding=world.gliding;
     world.frame(dt,t,weather,cityDirection,camera);
-    world.traffic?.update(t,weather.hour??12,camera.position);
-    world.people?.update(t,weather.hour??12,camera.position,world.body);
+    // Cars and walkers drawn only in or near the camera's view (src/instance-upload.js inView).
+    const view=groundView(camera,viewDir);
+    world.traffic?.update(t,weather.hour??12,camera.position,view);
+    world.people?.update(t,weather.hour??12,camera.position,world.body,view);
     world.boats?.update(t,weather.hour??12);
     world.birds?.update(t,weather.hour??12,camera.position);
     world.cyclists?.update(t,weather.hour??12,camera.position);

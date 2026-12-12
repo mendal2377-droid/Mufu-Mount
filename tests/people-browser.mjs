@@ -23,6 +23,9 @@ try {
   await page.waitForFunction(() => window.__mufu?.city?.active !== undefined, null, { timeout: 180000 });
   await page.evaluate(() => { window.__mufu.paused = true; window.__mufu.city.enter("zifeng"); });
   await page.waitForFunction(() => window.__mufu.city.world?.id === "core" && window.__mufu.city.world.people && window.__mufu.city.world.boats !== undefined, null, { timeout: 600000 });
+  // Every car and walker counted, not just those in the camera's view (src/instance-upload.js inView).
+  await page.waitForFunction(() => window.__mufu.city.world.traffic && window.__mufu.city.world.people, null, { timeout: 60000 }).catch(() => {});
+  await page.evaluate(() => { const w = window.__mufu.city.world; if (w.traffic) w.traffic.cull = false; if (w.people) w.people.cull = false; });
 
   const at = (hour, x = 455, z = -3640) => page.evaluate(([hour, x, z]) => { const m = window.__mufu, w = m.city.world;
     m.setClock(hour, { sky: "clear", season: "summer" }); w.placeAt({ feet: [x, w.ground(x, z) ?? 8, z], look: [x, 8, z - 10] }); m.step(4, 0.1);

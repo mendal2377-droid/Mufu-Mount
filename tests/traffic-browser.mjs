@@ -38,6 +38,9 @@ try {
   await page.waitForFunction(() => window.__mufu?.city?.active !== undefined, null, { timeout: 180000 });
   await page.evaluate(() => { window.__mufu.paused = true; window.__mufu.city.enter("zifeng"); });
   await page.waitForFunction(() => window.__mufu.city.world?.id === "core" && window.__mufu.city.world.traffic, null, { timeout: 600000 });
+  // Every car and walker counted, not just those in the camera's view (src/instance-upload.js inView).
+  await page.waitForFunction(() => window.__mufu.city.world.traffic && window.__mufu.city.world.people, null, { timeout: 60000 }).catch(() => {});
+  await page.evaluate(() => { const w = window.__mufu.city.world; if (w.traffic) w.traffic.cull = false; if (w.people) w.people.cull = false; });
 
   // Stand at Xinjiekou at an hour and let the traffic run; return what is drawn.
   const at = (hour, place = [-460, -150]) => page.evaluate(([hour, x, z]) => {

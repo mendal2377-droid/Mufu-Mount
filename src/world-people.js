@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
 import {loadFigures, STRIDE} from './people-figures.js';
-import {uploadInstances} from './instance-upload.js';
+import {uploadInstances, inView} from './instance-upload.js';
 
 // People walking the city's footways, pedestrian streets, paths and steps (item 44, step 4, slice 2;
 // design/STREET-LIFE-PLAN.md). The ways are OSM's (public/scenes/core/paths.json, tools/street-ways.py).
@@ -124,8 +124,10 @@ export async function createWorldPeople({world, lite = null}) {
     arr[o + 12] = x + c * hx * sc; arr[o + 13] = y + .95 * sc; arr[o + 14] = z - s * hx * sc; arr[o + 15] = 1; };
   const people = {
     ways, lakeKm, stats: {people: 0}, figures: null,   // figures: once loaded, for the tests' line-up
-    /** Each frame: t in seconds, the clock's hour, the camera's position, the visitor's position. */
-    update(t, hour, eye, body = null) {
+    cull: true,          // draw only those in or near the camera's view (tests that count every walker set it false)
+    /** Each frame: t in seconds, the clock's hour, the camera's position, the visitor's position, the
+     *  camera's forward along the ground (src/instance-upload.js inView). */
+    update(t, hour, eye, body = null, view = null) {
       const lensToBody = body ? Math.hypot(body.x - eye.x, body.z - eye.z) : 0;
       if (Math.hypot(eye.x - lastAt[0], eye.z - lastAt[1]) > 40) {
         const r = RADIUS + 40;
@@ -152,7 +154,7 @@ export async function createWorldPeople({world, lite = null}) {
           const fx = (b[0] - a[0]) / seg * dir, fz = (b[1] - a[1]) / seg * dir, side = (hash(i, seed + 4) - .5) * width;
           const x = a[0] + (b[0] - a[0]) * k - fz * side, z = a[1] + (b[1] - a[1]) * k + fx * side;
           const dx = x - eye.x, dz = z - eye.z;
-          if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody)) continue;
+          if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody) || (people.cull && !inView(view, dx, dz))) continue;
           const y = world.ground(x, z) ?? world.grid.height(x, z);
           if (y == null) continue;
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.

@@ -54,3 +54,23 @@ held in real time (tests/_walk-feel.mjs, a scratch script) and a CPU profile (te
 - The tree repack every 60 m still goes through every tree of a kind.
 - The detailed Mufu walk (src/main.js's own walk) keeps its older controls.
 - Not tried on a phone or with a game pad.
+
+## The GPU side (12 December 2026)
+
+Measured at Xinjiekou on Balanced, each effect switched off alone, a frame timed with a GPU wait
+(tests/_gpu-cost.mjs, scratch): bloom, ambient occlusion, shafts, anti-aliasing and the grade cost
+2-3 ms each; drawing at half the pixels saved nothing. The GPU was busy with geometry, not pixels:
+the scene alone took 51-56 ms, the shadow pass 14 of them. A triangle census (tests/_tri-census.mjs)
+put the street traffic first: 1.02 M triangles, drawn every frame whether before or behind the camera.
+
+- **In view only** (src/instance-upload.js inView): cars, e-bikes and walkers are drawn only within
+  30 m or within about 72 degrees of the camera's heading (all are still simulated). Traffic
+  triangles at Xinjiekou 1.02 M to 0.42 M. Tests that count every car or walker switch it off (cull).
+- **Shadow depth** 1,600 m to 900 m along the sun's rays (the sun stands 600 m out): the shadow pass
+  no longer draws hills and lake tiles a kilometre behind. Its cost 14 ms to 5.
+- **Result:** a frame with the GPU wait at Xinjiekou 72.5 ms to 55; walking in real time, median
+  55 ms, 90th percentile 64 ms, 4 frames of 240 over 100 ms.
+- **Not done:** the terrain and city tiles have no level of detail (about 1.5 M triangles near the
+  visitor); far tree stand-ins about 1.4 M within the haze's reach. Both are export-side work.
+  The traffic test's cost check (median of 30 updates under 6 ms) can fail on a busy machine: 100
+  updates measured 3.3-3.6 ms with culling off.

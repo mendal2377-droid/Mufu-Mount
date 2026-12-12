@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {BODY_TYPES, carModel, bikeModel, loadCarModels} from './traffic-models.js';
 import {Lane, CYCLE, STOP_BACK, aspect} from './traffic-sim.js';
-import {uploadInstances} from './instance-upload.js';
+import {uploadInstances, inView} from './instance-upload.js';
 
 // Cars and e-bikes on the city's roads (item 44, step 4, slice 1; design/STREET-LIFE-PLAN.md, where
 // every number below has its source or is marked as ours). The roads are OSM's drivable surface ways
@@ -551,8 +551,9 @@ export async function createWorldTraffic({world, lightsOn = null}) {
     obstacle: null,
     ways, lights, heads, get near() { return near; }, get lanes() { return lanes; }, get transfers() { return transfers; },
     stats: {cars: 0, bikes: 0},
-    /** Each frame: t in seconds, the clock's hour, the camera's position. */
-    update(t, hour, eye) {
+    cull: true,          // draw only what is in or near the camera's view (tests that count every car set it false)
+    /** Each frame: t in seconds, the clock's hour, the camera's position, its forward along the ground. */
+    update(t, hour, eye, view = null) {
       // A jump of the clock (the time slider) starts the streets again at the new hour's numbers;
       // the clock's own running changes them through the arrivals.
       const jump = lastHour == null ? 0 : (((hour - lastHour) % 24) + 24) % 24;
@@ -585,7 +586,7 @@ export async function createWorldTraffic({world, lightsOn = null}) {
         along(ln.w, Math.min(q.s, ln.length), ln.dir, ln.off, at);
         at.x += q.dx; at.z += q.dz; at.yaw += q.dyaw;
         const dx = at.x - eye.x, dz = at.z - eye.z;
-        if (dx * dx + dz * dz > r2) continue;
+        if (dx * dx + dz * dz > r2 || (traffic.cull && !inView(view, dx, dz))) continue;
         const y = vehicleHeight(ln.w, Math.min(q.s, ln.length), ln.dir, at.x, at.z);
         if (y == null) continue;
         // Over a stretch the world did not build as road (a kept way is 70 % carriageway): not drawn there.
@@ -604,7 +605,7 @@ export async function createWorldTraffic({world, lightsOn = null}) {
       const signals = drawHeads(t, eye);
       traffic.stats = {cars: nc, bikes: nb, delivery: nd, lights: on, kinds: Object.fromEntries(kinds.map(k => [k.name, k.n])), lanes: lanes.size, transfers, signals};
     },
-    /** Where each drawn car and e-bike stands, for the audit (tests/traffic-browser.mjs). */
+    /** Where each drawn car and e-bike stands, for the audit (tests/traffic-browser.mjs; with cull off, every one within RADIUS). */
     positions() {
       const out = [], m = new THREE.Matrix4(), p = new THREE.Vector3();
       for (const [mesh, kind] of [...kinds.map(k => [k.paint, 'car']), [bikes, 'bike']]) for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m); out.push([kind, p.x, p.y, p.z]); }

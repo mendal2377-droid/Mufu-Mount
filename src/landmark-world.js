@@ -919,7 +919,10 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   // stays in view. Its centre snaps to whole shadow texels or the shadow edges crawl as you walk.
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, {left: -120, right: 120, top: 120, bottom: -120, near: 10, far: 1600});
+  // The sun stands 600 m from the visitor along its rays (below); 300 m past them is deep enough for
+  // anything that can shade the ground in view. To 1,600 m the shadow pass also drew the hills and
+  // lake tiles a kilometre behind (12 Dec: 2.1 M shadow triangles at Xinjiekou, 14 ms a frame).
+  Object.assign(sun.shadow.camera, {left: -120, right: 120, top: 120, bottom: -120, near: 10, far: 900});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   const SHADOW_TEXEL = 240 / 2048, lightRight = new THREE.Vector3(), lightUp = new THREE.Vector3(), focus = new THREE.Vector3();
