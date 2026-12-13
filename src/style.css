@@ -1511,3 +1511,42 @@ body.city-mode.playing #transit-hint:not([hidden]) { display: flex; }
 #walk-environment, #game-chip, #ways, .quiet-actions, #minimap, #transit-hint { transition: opacity .9s ease; }
 body.quiet #walk-environment, body.quiet #game-chip, body.quiet #ways, body.quiet .quiet-actions,
 body.quiet #minimap, body.quiet #transit-hint { opacity: 0; pointer-events: none; }
+
+/* Postcards and the album (src/postcards.js; design/EXPERIENCE-DESIGN.md, piece 3). The album is the
+   passport's sibling: the same dark green paper; each view a framed card, the ones still to find an
+   empty dashed frame with the view's name. */
+#album { width: min(900px, 95vw); max-height: 90vh; overflow: auto; border: 1px solid #c9ae6a88; border-radius: 20px;
+  background: #1f3830; color: #fff5db; padding: 26px 28px 22px; }
+#album::backdrop { background: #0f221d88; backdrop-filter: blur(8px); }
+#album .passport-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-right: 30px; }
+#album h2 { margin: 0; font: 600 28px/1.1 Georgia, "Songti SC", serif; }
+#album h2 small { font: 400 15px "Songti SC", "SimSun", "Noto Serif CJK SC", serif; color: #ffcb7d; letter-spacing: .12em; margin-left: 6px; }
+#album .passport-count b { font: 600 30px Georgia, serif; color: #ffcb7d; }
+#album .passport-count span { font-size: 12px; color: #a9c0b2; margin-left: 4px; }
+#album-close { position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; font-size: 20px; color: #fff5db; background: transparent; border: 0; cursor: pointer; }
+#album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+#album-grid h3 { grid-column: 1 / -1; margin: 14px 0 0; font: 600 16px Georgia, serif; color: #ffcb7d; }
+#album-grid figure { margin: 0; padding: 7px 7px 9px; border-radius: 6px; background: #f3ead6; color: #2c2a24; cursor: zoom-in;
+  box-shadow: 0 6px 16px #0b1c1755; transform: rotate(var(--tilt, 0deg)); transition: transform .25s ease; }
+#album-grid figure:nth-child(3n+1) { --tilt: -.8deg; } #album-grid figure:nth-child(3n+2) { --tilt: .6deg; }
+#album-grid figure:hover { transform: rotate(0) scale(1.03); }
+#album-grid img { display: block; width: 100%; aspect-ratio: 1200 / 860; object-fit: cover; border-radius: 2px; }
+#album-grid figcaption { margin-top: 6px; font: 600 13px/1.3 Georgia, serif; }
+#album-grid small { display: block; font: 400 11px/1.4 Georgia, serif; color: #7a6f5c; }
+#album-grid figure.empty { background: transparent; color: #cfe0d4; border: 1.5px dashed #ffffff40; box-shadow: none; cursor: default;
+  min-height: 150px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; transform: none; }
+#album-grid figure.empty span { font: 600 13px Georgia, serif; opacity: .8; }
+#album-grid figure.empty small { color: #8fa79a; }
+#album-view { position: fixed; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 14px;
+  background: #0f221dee; padding: 20px; }
+#album-view[hidden] { display: none; }
+#album-view img { max-width: min(1100px, 92vw); max-height: 76vh; border-radius: 4px; box-shadow: 0 16px 40px #000a; }
+#album-view div { display: flex; gap: 12px; }
+#album .primary, #album-view .primary { padding: 11px 20px; border-radius: 24px; background: #f2e6af; color: #2b4739; border: 0; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 13px; }
+#album .ghost { padding: 8px 14px; border-radius: 20px; background: transparent; color: #a9c0b2; border: 1px solid #ffffff2a; cursor: pointer; font-size: 11px; }
+#album .passport-foot { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
+#city-menu #city-album-open { background: #f2e6af; color: #2b4739; }
+/* The shutter: a soft white flash as a postcard is taken. */
+#shutter { position: fixed; inset: 0; background: #fffdf4; opacity: 0; pointer-events: none; z-index: 9; }
+#shutter.flash { animation: shutter .55s ease-out; }
+@keyframes shutter { 0% { opacity: .85; } 100% { opacity: 0; } }

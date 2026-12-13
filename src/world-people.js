@@ -127,6 +127,7 @@ export async function createWorldPeople({world, lite = null}) {
   const people = {
     ways, lakeKm, stats: {people: 0}, figures: null,   // figures: once loaded, for the tests' line-up
     cull: true,          // draw only those in or near the camera's view (tests that count every walker set it false)
+    clear: 0,            // metres round the camera left empty for a postcard (src/nanjing.js takePostcard); 0 the rest of the time
     /** Each frame: t in seconds, the clock's hour, the camera's position, the visitor's position, the
      *  camera's forward along the ground (src/instance-upload.js inView). */
     update(t, hour, eye, body = null, view = null) {
@@ -161,7 +162,7 @@ export async function createWorldPeople({world, lite = null}) {
           if (body) { const px = x - body.x, pz = z - body.z, pd = Math.hypot(px, pz);
             if (pd < SPACE && pd > 1e-3) { x = body.x + px / pd * SPACE; z = body.z + pz / pd * SPACE; } }
           const dx = x - eye.x, dz = z - eye.z;
-          if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody) || (people.cull && !inView(view, dx, dz))) continue;
+          if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody) || (people.cull && !inView(view, dx, dz)) || dx * dx + dz * dz < people.clear * people.clear) continue;
           const y = world.ground(x, z) ?? world.grid.height(x, z);
           if (y == null) continue;
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.

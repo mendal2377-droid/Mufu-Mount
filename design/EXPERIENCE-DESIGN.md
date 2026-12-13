@@ -86,3 +86,23 @@ the album turning page by page, and the letter's last lines. Then the map again,
 
 Before and after with the judge set (design/JUDGE-SHOTS.md), a browser test for its behaviour, and a
 short walk-through shot as a first-time visitor (tests/_first-visit.mjs, a scratch script).
+
+## Built
+
+**Piece 1, arrivals and a quiet screen (13 Dec, ddd6112).** A title card on landing (src/arrival-cards.js:
+the name in title case, the Chinese name, a date and one line drawn from the place's sourced facts),
+fading after 25 m walked or 12 s; the walking interface fades while the visitor walks on and comes back
+when they stop or move the mouse; walkers keep 2.2 m from the visitor; the controls hint only for the
+first three arrivals. Audit: tests/arrival-browser.mjs.
+
+**Piece 3, postcards and the album (13 Dec).** 36 views over 16 places (src/postcards.js), each at one
+of the worlds' named spawns or a place's landing point, marked by a small floating paper card (gold once
+kept). P within 3.5 m takes its postcard: framed from the spot at eye height in the view's direction,
+tilted up 5 degrees, with a 50-degree lens, the visitor and walkers within 14 m out of the picture;
+composed on paper with the view's name, the place, the season and the hour and a 金陵 postmark. P
+anywhere else keeps a snapshot (the newest 24). The album (B, or Postcards in the menu) shows every view,
+the ones to find as empty frames, opens each large with a download, and downloads the whole album as one
+picture. Kept in this browser (IndexedDB; in memory in a private window). Audit: tests/postcards.test.js
+(every view at a real spawn and place), tests/postcards-browser.mjs; shots test-results/shots/postcard-steps.jpg, album.png.
+Not done: the exported spawns keep only a direction (their look point is level, 30 m ahead), so each
+view's tilt is the same rule; a view that frames badly can take its own (pitch).

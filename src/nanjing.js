@@ -24,6 +24,7 @@ import {createRadio} from './radio.js';
 import {createAtlasMap} from './atlas-map.js';
 import {groundView} from './instance-upload.js';
 import {createArrivalCard,createQuietScreen} from './arrival-cards.js';
+import {POSTCARDS,createPostcardMarkers,composePostcard,createAlbumStore,placeName,albumSheet} from './postcards.js';
 
 // A separate illustrated atlas: its compressed map coordinates must never be
 // confused with the photo-informed, unregistered Mufu reconstruction.
@@ -161,6 +162,10 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     // Jinling Keepsakes in this world, hung once (the same progress as the atlas's lanterns).
     // Benches at the places a visitor stops to look (src/world-seats.js), placed once.
     if(w.benches===undefined)w.benches=createWorldSeats({world:w});
+    // Postcard views (src/postcards.js): their markers, placed once a world. A view's look point is
+    // its spawn's own (up the stair, up at a pagoda); the walking spawn levels it to eye height.
+    if(w.postcards===undefined)w.postcards=createPostcardMarkers({world:w,scene:w.scene,spawnOf:spec=>{const s=w.spawn(spec),raw=typeof spec==='string'?w.meta.spawns[spec]:null;
+      return {feet:s.feet,look:raw?raw.look:[spec.look[0],s.feet[1]+4,spec.look[1]]};}});
     // Cars and e-bikes on the roads (src/world-traffic.js), loaded once; null where a world has no streets.json.
     if(w.traffic===undefined){w.traffic=null;createWorldTraffic({world:w,lightsOn:()=>shared.night.value*1.2+shared.sunset.value*.5}).then(tr=>{w.traffic=tr;});}
     // People on the footways, pedestrian streets and lake paths (src/world-people.js).
@@ -213,6 +218,56 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   let arrival=null,currentRoute=0,lastNearest=-1,userWeather=false;
   // Arrivals and the quiet screen (design/EXPERIENCE-DESIGN.md, piece 1).
   const titleCard=createArrivalCard(),quiet=createQuietScreen();
+  // Postcards and the album (src/postcards.js; design/EXPERIENCE-DESIGN.md, piece 3).
+  const albumStore=createAlbumStore();let keptIds=new Set(),nearView=null,lastNearView=null;
+  albumStore.list().then(cs=>{keptIds=new Set(cs.filter(c=>!c.snap).map(c=>c.id));}).catch(()=>{});
+  async function takePostcard(){
+    if(!world||!active||world.gliding)return null;
+    const v=nearView,cam=camera,saved={p:cam.position.clone(),q:cam.quaternion.clone()},tr=world.traveller?.root;
+    // Framed as the view was meant: from its spot at eye height, looking at its landmark; the visitor
+    // and the markers stay out of the picture.
+    // The framing: the view's own direction (its spawn's; the export keeps only the direction, the
+    // look point level 30 m ahead), tilted up a little as a photographer on a plaza lifts the camera,
+    // so the horizon sits low and the landmark fills the upper part; a lens of 50 degrees, longer
+    // than the walking camera's wide 68 (at 68 the stair's view was mostly steps).
+    const fov=cam.fov;
+    if(v){const ex=v.feet[0],ey=v.feet[1]+1.65,ez=v.feet[2],dx=v.look[0]-ex,dz=v.look[2]-ez,dl=Math.hypot(dx,dz)||1,tilt=Math.tan((v.pc.pitch??5)*Math.PI/180)*30;
+      cam.position.set(ex,ey,ez);cam.lookAt(ex+dx/dl*30,ey+tilt,ez+dz/dl*30);cam.fov=50;cam.updateProjectionMatrix();cam.updateMatrixWorld();}
+    const trVis=tr?.visible;if(tr)tr.visible=false;
+    for(const x of world.postcards?.views||[])x.sprite.visible=false;
+    // As a photographer waits for a clear moment: no walker within 14 m of the lens (the next frame's
+    // update brings them back).
+    if(world.people){world.people.clear=14;world.people.update(lastFrameT,lastWeather?.hour??12,cam.position,world.body,null);world.people.clear=0;}
+    postfx.render();
+    const place=places.find(p=>p.id===(v?v.pc.place:selected?.id))||selected;
+    const title=v?v.pc.title:`A moment in ${placeName(place)}`;
+    const card=composePostcard(postfx.composer.renderer.domElement,{title,place:placeName(place),zh:place?.zh,season:state.season,hour:state.hour});
+    cam.position.copy(saved.p);cam.quaternion.copy(saved.q);cam.fov=fov;cam.updateProjectionMatrix();cam.updateMatrixWorld();if(tr)tr.visible=trVis;
+    const flash=$('#shutter');if(flash){flash.classList.remove('flash');void flash.offsetWidth;flash.classList.add('flash');}
+    audio?.chime?.();
+    const image=await new Promise(r=>card.toBlob(r,'image/jpeg',.86));
+    const rec={id:v?v.pc.id:`snap-${Date.now()}`,snap:!v,place:place?.id,title,taken:Date.now(),season:state.season,hour:state.hour,image};
+    await albumStore.put(rec);
+    if(v){keptIds.add(v.pc.id);toast(`Postcard kept · ${title} · ${keptIds.size} of ${POSTCARDS.length} views · B album`);}
+    else toast(`Snapshot kept · B album${keptIds.size<POSTCARDS.length?' · the floating cards mark postcard views':''}`);
+    if($('#album')?.open)renderAlbum();
+    return rec;
+  }
+  let albumURLs=[];
+  async function renderAlbum(){
+    const grid=$('#album-grid');if(!grid)return;
+    for(const u of albumURLs)URL.revokeObjectURL(u);albumURLs=[];
+    const cards=await albumStore.list(),byId=new Map(cards.map(c=>[c.id,c])),url=b=>{const u=URL.createObjectURL(b);albumURLs.push(u);return u;};
+    const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+    const fig=(c,pc)=>c?`<figure role="listitem" data-id="${esc(c.id)}"><img alt="${esc(c.title)}" src="${url(c.image)}"><figcaption>${esc(c.title)}<small>${esc(placeName(places.find(p=>p.id===c.place)))}</small></figcaption></figure>`
+      :`<figure role="listitem" class="empty"><span>${esc(pc.title)}</span><small>${esc(placeName(places.find(p=>p.id===pc.place)))}</small></figure>`;
+    const snaps=cards.filter(c=>c.snap).sort((a,b)=>b.taken-a.taken);
+    grid.innerHTML=POSTCARDS.map(pc=>fig(byId.get(pc.id),pc)).join('')+(snaps.length?`<h3>Snapshots</h3>`+snaps.map(c=>fig(c)).join(''):'');
+    $('#album-count').textContent=String(POSTCARDS.filter(pc=>byId.has(pc.id)).length);
+    $('#album-total').textContent=`/ ${POSTCARDS.length} views`;
+    grid.querySelectorAll('figure[data-id]').forEach(f=>{f.onclick=()=>{const c=byId.get(f.dataset.id);const v=$('#album-view');
+      $('#album-view-img').src=f.querySelector('img').src;$('#album-view-save').href=f.querySelector('img').src;$('#album-view-save').download=`nanjing-${c.id}.jpg`;v.hidden=false;};});
+  }
   // The controls, said on landing for the first three arrivals in this browser; after that the
   // title card speaks for the place and the help (?) holds the keys.
   function walkHint(){let n=0;try{n=+(localStorage.getItem('mufu-walk-hints')||0);localStorage.setItem('mufu-walk-hints',String(n+1));}catch{}
@@ -420,7 +475,9 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
         toast(mufu?`${x.stop.en} · Mufu Mountain · the promenade and the hike start just north · W walk · A D turn`:`${x.stop.en} ${x.stop.name} · ${x.line.en} · W walk · A D turn`);}});
     if(s)toast(world.view==='first'?`${e.line.en} · to ${to.en} · V to see the line from above`:`${e.line.en} · to ${to.en} · underground, seen from above · V to ride in the carriage`);}
   const viewDir={x:0,z:0};
+  let lastFrameT=0;
   function frameWorld(dt,t,weather){
+    lastFrameT=t;
     lastWeather=weather;
     const way=state.flying?'fly':world.vehicle;if(way!==lastWay){lastWay=way;showWays();}
     if(music?.playing&&!world.seated&&!world.riding)music.stop();
@@ -454,6 +511,10 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     // The arrival card fades as the visitor walks on; the screen goes quiet while they keep walking
     // (src/arrival-cards.js). Not over an open map or dialog.
     titleCard.update(dt,world.body);
+    // Postcard views: the one within reach, said once as the visitor comes to it.
+    nearView=world.postcards?.update(t,world.body,keptIds)||null;
+    if(nearView&&nearView!==lastNearView)toast(`P · a postcard: ${nearView.pc.title}${keptIds.has(nearView.pc.id)?' (kept; P again to retake)':''}`);
+    lastNearView=nearView;
     quiet.update(dt,state.moving||Math.abs(world.vspeed||0)>.5,!document.querySelector('dialog[open]'));
     // Keepsake lanterns: found by walking or riding the bike into them, not from a bus, train or boat.
     const ks=world.keepsakes;
@@ -657,6 +718,10 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       camera.rotation.set(-.06,Math.atan2(-dx,-dz),0,'YXZ');
       toast('Sitting · listen · watch the birds · move to stand');},
     get world(){return world;},get home(){return home;},
+    postcard:()=>takePostcard(),
+    album(open=true){const d=$('#album');if(!d)return;
+      if(open){controls.unlock();keys.clear();$('#city-menu').close();$('#album-view').hidden=true;renderAlbum();if(!d.open)d.showModal();}else d.close();},
+    get albumStore(){return albumStore;},get nearView(){return nearView;},
     // Pins that open a Blender world instead of an atlas walk (tests skip the atlas checks for them).
     get worldPins(){return Object.keys(WORLDS);},
     // V: third person (the traveller and the magpie in view) or first person.
@@ -673,7 +738,15 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     stats(){return {world:world?{...world.stats(),music:!!music?.playing}:null,active,scope,place:selected.id,landmarks:places.length,triangles:built.triangleCount+(built.landscape.stats.extraTriangles||0),ships:boats.length,illustrated:true,
       art:{style:'gouache-ink',foliageReady:!!foliage.image,meadowReady:!!meadow.image,architectureReady:[tiles,brick,ochre,glass].every(t=>!!t.image),landmarkDesign:'photo-informed-v2',water:'crossing-brush-ripples'},terrain:built.terrain.stats,landscape:{...built.landscape.stats}};},
   };
-  $('#city-passport-open').onclick=()=>api.passport(true);$('#city-passport-plan').onclick=()=>api.passport(true);
+  $('#city-passport-open').onclick=()=>api.passport(true);
+  $('#city-album-open').onclick=()=>api.album(true);$('#album-close').onclick=()=>api.album(false);
+  $('#album-view-close').onclick=()=>{$('#album-view').hidden=true;};
+  $('#album-download').onclick=async()=>{const cards=(await albumStore.list()).filter(c=>!c.snap);
+    if(!cards.length){toast('No postcards yet: the floating cards mark the views');return;}
+    const order=new Map(POSTCARDS.map((p,i)=>[p.id,i]));cards.sort((a,b)=>order.get(a.id)-order.get(b.id));
+    const blob=await albumSheet(cards),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nanjing-postcards.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};
+  let clearArmed=0;$('#album-clear').onclick=async()=>{if(Date.now()-clearArmed>4000){clearArmed=Date.now();$('#album-clear').textContent='Click again to clear every postcard';return;}
+    clearArmed=0;$('#album-clear').textContent='Clear my postcards';await albumStore.clear();keptIds=new Set();renderAlbum();};$('#city-passport-plan').onclick=()=>api.passport(true);
   $('#passport-close').onclick=()=>api.passport(false);
   $('#city-journeys-open').onclick=()=>api.journeys(true);$('#journeys-close').onclick=()=>api.journeys(false);
   $('#journeys-reset').onclick=()=>{if(world?.journeys&&confirm('Clear the journeys you have made?')){world.journeys.reset();renderJourneys();}};

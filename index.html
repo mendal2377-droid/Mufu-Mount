@@ -38,6 +38,7 @@
     </header>
     <div id="walk-environment" hidden><time id="scene-time">10:00</time><span>·</span><select id="walk-weather" aria-label="Weather"><option value="dawn">✦ Dawn</option><option value="morning" selected>☀ Morning</option><option value="sunset">◒ Sunset</option><option value="night">☾ Night</option><option value="storm">ϟ Storm</option><option value="snow">❄ Snow</option></select><input id="walk-hour" type="range" min="0" max="23.75" step="0.25" value="9.5" aria-label="Time of day" title="Time of day"><select id="walk-season" aria-label="Season"><option value="spring">❀ Spring</option><option value="summer">☘ Summer</option><option value="autumn" selected>✿ Autumn</option><option value="winter">❄ Winter</option></select></div>
     <div id="game-chip" hidden aria-label="Keepsake progress"><span id="game-lanterns" title="Lanterns found at this landmark">Lanterns ·</span><span id="game-seals" title="Seals earned">Seals 0/18</span><span id="game-run" hidden title="Wind run"></span></div>
+    <div id="shutter" aria-hidden="true"></div>
     <div id="arrival-card" hidden role="status" aria-live="polite"><h2 id="arrival-name"></h2><span id="arrival-zh" lang="zh"></span><p><b id="arrival-when"></b><span id="arrival-line"></span></p></div>
     <aside id="fact-card" hidden role="status" aria-live="polite"><small id="fact-title"></small><p id="fact-text"></p><div class="fact-foot"><span id="fact-source"></span><span id="fact-dots"></span></div></aside>
     <div id="seal-moment" hidden role="status" aria-live="polite"><div class="seal-stamp"><b id="seal-name"></b></div><span id="seal-sub"></span></div>
@@ -79,8 +80,8 @@
     </section>
     <button id="nanjing-return" hidden>↖ Nanjing atlas</button>
     <dialog id="city-menu"><button id="city-menu-close" aria-label="Close menu">×</button><h2 id="city-menu-title">Nanjing</h2>
-      <p>W S walk · A D turn · Drag to look (A D then step sideways) · Shift faster<br>K bird kite · E up · Q down · N or M map · J passport</p>
-      <button id="city-passport-open">Passport · 金陵拾遗</button><button id="city-journeys-open" hidden>Journeys · 行程</button><button id="city-map-return">Nanjing map</button><button id="city-mufu">Detailed Mufu walk</button><button id="city-sound">Enable nature sound</button>
+      <p>W S walk · A D turn · Drag to look (A D then step sideways) · Shift faster<br>P postcard · B album · K bird kite · E up · Q down · N or M map · J passport</p>
+      <button id="city-album-open">Postcards · 明信片</button><button id="city-passport-open">Passport · 金陵拾遗</button><button id="city-journeys-open" hidden>Journeys · 行程</button><button id="city-map-return">Nanjing map</button><button id="city-mufu">Detailed Mufu walk</button><button id="city-sound">Enable nature sound</button>
       <p class="city-caption">A scenic interpretation based on public map anchors and landmark photo references. Not a surveyed city model.</p>
     </dialog>
     <dialog id="city-places" aria-labelledby="places-title">
@@ -96,6 +97,14 @@
       <p class="passport-how">Real trips to make in this city, by the real bus, the real metro line, and on foot. A step is ticked when you get there by travelling: numbered steps must be made in order and in one go, and flying or dropping in from the Places list starts them again.</p>
       <div id="journeys-grid" role="list"></div>
       <div class="passport-foot"><span></span><button id="journeys-reset" class="ghost">Clear my journeys</button></div>
+    </dialog>
+    <dialog id="album" aria-labelledby="album-title">
+      <button id="album-close" aria-label="Close album">×</button>
+      <div class="passport-head"><div><h2 id="album-title">Postcards <small>明信片</small></h2></div><div class="passport-count"><b id="album-count">0</b><span id="album-total">/ 36 views</span></div></div>
+      <p class="passport-how">Each place has two or three views, marked by a small floating card. Stand there and press <b>P</b> to take its postcard; <b>P</b> anywhere else keeps a snapshot. They stay in this browser, and you can download them to keep.</p>
+      <div id="album-grid" role="list"></div>
+      <div id="album-view" hidden><img id="album-view-img" alt="Postcard"><div><a id="album-view-save" class="primary" download>Download this postcard</a><button id="album-view-close" class="ghost">Back to the album</button></div></div>
+      <div class="passport-foot"><button id="album-download" class="primary">Download the album</button><button id="album-clear" class="ghost">Clear my postcards</button></div>
     </dialog>
     <dialog id="city-passport" aria-labelledby="passport-title">
       <button id="passport-close" aria-label="Close passport">×</button>
