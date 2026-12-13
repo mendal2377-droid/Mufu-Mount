@@ -1,4 +1,6 @@
-# Current project handoff — 7 October 2026
+# Project handoff — 7 October 2026
+
+**Superseded: the current handoff is [HANDOFF-OPTIMIZE.md](HANDOFF-OPTIMIZE.md) (13 December 2026).**
 
 Start here when continuing in Codex, Claude Code, or another editor. This is the current snapshot; older sections of HANDOFF.md describe earlier releases.
 

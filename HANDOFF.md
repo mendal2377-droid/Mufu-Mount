@@ -1,6 +1,8 @@
 # Handoff
 
-**Current handoff (7 October 2026): [START_HERE.md](START_HERE.md).** It records release `ae6b554`, the 18-destination central scope, current validation, file ownership and next work. The dated notes below are historical; older counts and verification statements apply to those releases.
+**Current handoff (13 December 2026), for the Blender-built city and its performance: [HANDOFF-OPTIMIZE.md](HANDOFF-OPTIMIZE.md).** Section 4 below still holds.
+
+**Earlier handoff (7 October 2026): [START_HERE.md](START_HERE.md).** It records release `ae6b554`, the 18-destination central scope, current validation, file ownership and next work. The dated notes below are historical; older counts and verification statements apply to those releases.
 
 For whoever picks this up next. The README says what the thing *is* and how to
 run it; this says how it is put together, which parts will bite you, what is

@@ -1,7 +1,8 @@
 # Working on this repository
 
-Read [HANDOFF.md](HANDOFF.md) first. It is short, and sections 4 and 6 will
-save you from the mistakes that already cost real debugging time here.
+Read [HANDOFF-OPTIMIZE.md](HANDOFF-OPTIMIZE.md) first: the current state (December 2026).
+Then sections 4 and 6 of [HANDOFF.md](HANDOFF.md) will save you from the
+mistakes that already cost real debugging time here.
 
 The essentials, if you read nothing else:
 
