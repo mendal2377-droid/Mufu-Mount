@@ -23,6 +23,7 @@ import {createWorldTaxi} from './world-taxi.js';
 import {createRadio} from './radio.js';
 import {createAtlasMap} from './atlas-map.js';
 import {groundView} from './instance-upload.js';
+import {createArrivalCard,createQuietScreen} from './arrival-cards.js';
 
 // A separate illustrated atlas: its compressed map coordinates must never be
 // confused with the photo-informed, unregistered Mufu reconstruction.
@@ -188,8 +189,9 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const s=w.spawn(opts.spawn||WORLDS[p.id].spawn);setArrivalCamera(camera,s.position,s.look);camera.near=.1;camera.updateProjectionMatrix();
     // Pins and menus arrive by paraglider: the descent shows the whole place and hides any
     // remaining load. Programmatic entry (tests, debug) lands at once.
+    titleCard.hide();quiet.wake();
     if(opts.drop){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
-    else{w.placeAt(s);toast(`${p.name} ${p.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
+    else{w.placeAt(s);titleCard.show(p,w.body);walkHint();}
   }
   const bounds=new THREE.Box3().setFromPoints(built.rings.flat().map(p=>new THREE.Vector3(...p))).expandByScalar(500);
   const $=s=>document.querySelector(s),records=[];
@@ -209,6 +211,12 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       return world?.nav?.setWaypoint(x,z,{label,...(car===false?{car:false}:{})})||null;}});
   const game=gameView.game;
   let arrival=null,currentRoute=0,lastNearest=-1,userWeather=false;
+  // Arrivals and the quiet screen (design/EXPERIENCE-DESIGN.md, piece 1).
+  const titleCard=createArrivalCard(),quiet=createQuietScreen();
+  // The controls, said on landing for the first three arrivals in this browser; after that the
+  // title card speaks for the place and the help (?) holds the keys.
+  function walkHint(){let n=0;try{n=+(localStorage.getItem('mufu-walk-hints')||0);localStorage.setItem('mufu-walk-hints',String(n+1));}catch{}
+    if(n<3)toast('W walk · A D turn · Shift run · F sit · V view · K glide · N map');}
   // Routes now include the streets between landmarks, so a walker can pass from
   // one corridor to another where they meet. Boxes keep the per-frame test cheap.
   const boxes=routes.map(r=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const q of r.points){a=Math.min(a,q[0]);c=Math.max(c,q[0]);b=Math.min(b,q[2]);d=Math.max(d,q[2]);}
@@ -436,13 +444,17 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     if(wasGliding&&!world.gliding){
       // Touchdown: level the chase camera behind the traveller, looking where they ran out.
       camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');
-      toast(`${selected.name} ${selected.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
+      titleCard.show(selected,world.body);walkHint();}
     // Gliding in and flying are not travelling: an ordered journey starts again (src/world-journeys.js).
     if(world.gliding){world.journeys?.interrupt();world.placeCamera(camera,dt);state.moving=false;return false;}
     if(state.flying){world.journeys?.interrupt();state.moving=world.fly(camera,keys,dt,worldBounds);world.placeCamera(camera,dt);return false;}
     // A and D turn; with the mouse held or captured to look, they step sideways (src/landmark-world.js walk).
     state.moving=world.walk(camera,keys,dt,!!(state.dragging||controls?.isLocked));
     world.placeCamera(camera,dt);
+    // The arrival card fades as the visitor walks on; the screen goes quiet while they keep walking
+    // (src/arrival-cards.js). Not over an open map or dialog.
+    titleCard.update(dt,world.body);
+    quiet.update(dt,state.moving||Math.abs(world.vspeed||0)>.5,!document.querySelector('dialog[open]'));
     // Keepsake lanterns: found by walking or riding the bike into them, not from a bus, train or boat.
     const ks=world.keepsakes;
     if(ks){const tr=world.transit,free=!world.seated&&!world.riding&&!tr?.busRide&&!tr?.metroRide&&world.vehicle!=='boat'&&world.vehicle!=='car';
@@ -593,7 +605,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     hail(){if(!world||state.flying||world.gliding)return;if(!world.taxi){toast(world.nav===null&&world.id!=='core'?'No taxis here':'The taxis are still on their way…');return;}
       toast(world.taxi.hail());},
     get radioStation(){return radio?.station?.id||null;},
-    openMap(){if(!active)return;controls.unlock();keys.clear();$('#city-menu').close();
+    openMap(){if(!active)return;controls.unlock();keys.clear();$('#city-menu').close();titleCard.hide();quiet.wake();
       atlas.open({home:state.overview,onView3d:()=>{home3d=true;if(!state.overview)api.showPlan();}});},
     get atlas(){return atlas;},
     radio(){if(!world||!radio)return;if(world.vehicle==='walk'&&!world.riding){toast('The radio plays in the taxi, on the bike and in the boat');return;}

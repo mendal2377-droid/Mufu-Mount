@@ -32,6 +32,8 @@ export const SITE_CAP = 900;
 // a metre from the lens (the judge set's first run, 6 Dec, design/JUDGE-SHOTS.md). They are left out,
 // as games leave out passers-by at the lens; in first person only one inside the visitor's own head.
 export const NEAR = 3;
+// Metres walkers keep from the visitor (ours: about an arm and a half, as people pass a stranger).
+export const SPACE = 2.2;
 export function atLens(dx, dz, lensToBody) { const r = Math.min(NEAR, lensToBody) + .3; return dx * dx + dz * dz < r * r; }
 const share = (day, hour) => { const h = ((hour - .5) % 24 + 24) % 24, i = Math.floor(h), f = h - i; return day[i] * (1 - f) + day[(i + 1) % 24] * f; };
 /** Walkers a kilometre on a way of this kind at this hour (as drawn: the owner's calmer street). In a
@@ -152,7 +154,12 @@ export async function createWorldPeople({world, lite = null}) {
           while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (w.cum[mid] <= d) lo = mid; else hi = mid; }
           const a = w.pts[lo], b = w.pts[hi], seg = w.cum[hi] - w.cum[lo] || 1, k = (d - w.cum[lo]) / seg;
           const fx = (b[0] - a[0]) / seg * dir, fz = (b[1] - a[1]) / seg * dir, side = (hash(i, seed + 4) - .5) * width;
-          const x = a[0] + (b[0] - a[0]) * k - fz * side, z = a[1] + (b[1] - a[1]) * k + fx * side;
+          let x = a[0] + (b[0] - a[0]) * k - fz * side, z = a[1] + (b[1] - a[1]) * k + fx * side;
+          // Personal space: a walker whose way passes within SPACE of the visitor steps round them
+          // (drawn pushed out to that distance). The landing spots are where the strolls between them
+          // meet, and arrivals landed in a little crowd (the first-visit walk, 13 Dec).
+          if (body) { const px = x - body.x, pz = z - body.z, pd = Math.hypot(px, pz);
+            if (pd < SPACE && pd > 1e-3) { x = body.x + px / pd * SPACE; z = body.z + pz / pd * SPACE; } }
           const dx = x - eye.x, dz = z - eye.z;
           if (dx * dx + dz * dz > r2 || atLens(dx, dz, lensToBody) || (people.cull && !inView(view, dx, dz))) continue;
           const y = world.ground(x, z) ?? world.grid.height(x, z);
