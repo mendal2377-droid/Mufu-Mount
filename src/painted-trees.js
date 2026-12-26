@@ -188,13 +188,14 @@ const BRANCHES = {
   // The plane's: a trunk forking at 40 % into five rising, spreading limbs, twigs off each.
   fork(spec, r) {
     const h = spec.h, R = spec.r, bark = [], tips = [], segs = [];
-    const fork = new THREE.Vector3(0, h * .42, 0);
-    bark.push(limb(new THREE.Vector3(), fork, R * .12, R * .09, 9));
+    const fork = new THREE.Vector3(R * .045, h * .34, -R * .035);
+    bark.push(limb(new THREE.Vector3(), fork, R * .092, R * .064, 9));
     for (let k = 0; k < 5; k++) {
       const a = k / 5 * Math.PI * 2 + r() * .6;
-      const mid = fork.clone().add(new THREE.Vector3(Math.cos(a) * R * .35, h * .16, Math.sin(a) * R * .35));
+      const reach = R * (.32 + .13 * Math.sin(3 * a));
+      const mid = fork.clone().add(new THREE.Vector3(Math.cos(a) * reach, h * (.17 + .045 * Math.cos(a)), Math.sin(a) * reach));
       const tip = mid.clone().add(new THREE.Vector3(Math.cos(a) * R * .45, h * .16 + r() * h * .06, Math.sin(a) * R * .45));
-      bark.push(limb(fork, mid, R * .07, R * .045), limb(mid, tip, R * .045, R * .015, 5)); segs.push([mid, tip]);
+      bark.push(limb(fork, mid, R * .052, R * .033), limb(mid, tip, R * .033, R * .015, 5)); segs.push([mid, tip]);
       for (let t = 0; t < 4; t++) {
         const from = mid.clone().lerp(tip, .3 + t * .2), b = a + (r() - .5) * 1.6;
         const to = from.clone().add(new THREE.Vector3(Math.cos(b) * R * (.25 + r() * .2), h * (.06 + r() * .08), Math.sin(b) * R * (.25 + r() * .2)));
@@ -457,7 +458,7 @@ function leafMaterial(kind, sp, bands, shared, plan, base, map) {
         float lum=dot(diffuseColor.rgb,vec3(.3,.59,.11));
         if(vBloom<.5){
           // Leaves: the painted grey is the light, 0.6 (back) to 1.0 (front), round the season's colour.
-          diffuseColor.rgb=mix(ca,cb,sf)*(.55+.75*lum)*vShade*leafGain;
+          diffuseColor.rgb=mix(ca,cb,sf)*(.48+.79*lum)*vShade*leafGain*(.88+.20*vSeed+.09*vTreeHash);
           ${sp.deciduous ? `// Late autumn into winter the crown thins card by card, back in spring.
           float bare=smoothstep(2.55,2.95,s4)*(1.-smoothstep(3.75,3.98,s4));
           if(vSeed<bare*${(1.02 - (sp.twigs || 0)).toFixed(2)})discard;` : ''}
@@ -467,7 +468,7 @@ function leafMaterial(kind, sp, bands, shared, plan, base, map) {
         }
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.92,.94,.95),citySnow*.5*smoothstep(.2,.9,lum));`);
   };
-  m.customProgramCacheKey = () => 'painted-leaves-v7-' + kind;
+  m.customProgramCacheKey = () => 'painted-leaves-v8-' + bloom.join(',') + '-' + (sp.deciduous ? (1.02 - (sp.twigs || 0)).toFixed(2) : 'evergreen');
   return m;
 }
 

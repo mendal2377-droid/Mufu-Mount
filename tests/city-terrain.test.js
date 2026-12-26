@@ -66,3 +66,28 @@ test('Nanjing Eye stands above mapped Jiajiang water while Jiangxinzhou remains 
  assert.equal(terrain.wet(x,z),true);assert.ok(terrain.ground(x,z)<1.31);
  const [ix,,iz]=point([118.686,32.012]);assert.equal(terrain.wet(ix,iz),false);
 });
+
+test('Baked atlas preserves terrain buffers, normals and walking heights',async()=>{
+  const {encodeRelief}=await import('../tools/build-relief.mjs');
+  const {decodeRelief}=await import('../src/atlas-relief.js');
+  const bytes=Uint8Array.from(encodeRelief(terrain));
+  const decoded=decodeRelief(bytes.buffer);
+  const restored=createCityTerrain(places,rivers,lakes,data.boundary.map(r=>r.map(p=>cityPoint(p,data))),decoded);
+  assert.deepEqual(restored.stats,terrain.stats);
+  for(const [key,attr] of Object.entries(terrain.geometry.attributes))
+    assert.deepEqual(restored.geometry.attributes[key].array,attr.array,key);
+  assert.deepEqual(restored.geometry.index.array,terrain.geometry.index.array);
+  for(const {position:[x,,z]} of places) assert.equal(restored.ground(x,z),terrain.ground(x,z));
+  assert.equal(decodeRelief(null),null);
+  assert.equal(decodeRelief(bytes.buffer.slice(0,-1)),null);
+  bytes[16+terrain.stats.terrainVertices*32+terrain.geometry.index.count]=255;
+  assert.equal(decodeRelief(bytes.buffer),null);
+});
+
+test('Indexed route margins agree with full scans at grid edges and path ends',async()=>{
+  const {routeClearance,distanceToLine}=await import('../src/city-geography.js');
+  const routes=[{points:[[-64,0,-129],[-64,0,0],[-64,0,0],[195,0,72]]},{points:[[0,0,-88],[0,0,0]]}];
+  const blocked=routeClearance(routes);
+  for(let x=-128;x<=256;x+=4)for(let z=-156;z<160;z+=4)for(const d of [4.5,8,30,40])
+    assert.equal(blocked(x,z,d),routes.some(r=>distanceToLine(x,z,r.points)<d));
+});

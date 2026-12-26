@@ -25,3 +25,23 @@ research/core/data/osm-core-*.json
 
 # Second build for checks while the suite runs on dist/.
 dist-check/
+
+# Local before/after comparison build.
+dist-ux-base/
+dist-city-base/
+
+public/scenes/core/stream/
+dist-stream/
+dist-pace/
+
+dist-arrival/
+dist-walk/
+dist-detail/
+dist-pose/
+dist-rank/
+dist-ease/
+dist-shadow/
+dist-portraits/
+dist-blocks/
+dist-stop/
+dist-frame/

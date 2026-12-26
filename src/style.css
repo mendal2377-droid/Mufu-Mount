@@ -1550,3 +1550,29 @@ body.quiet #minimap, body.quiet #transit-hint { opacity: 0; pointer-events: none
 #shutter { position: fixed; inset: 0; background: #fffdf4; opacity: 0; pointer-events: none; z-index: 9; }
 #shutter.flash { animation: shutter .55s ease-out; }
 @keyframes shutter { 0% { opacity: .85; } 100% { opacity: 0; } }
+
+:is(#journey-load,#opening-place) { color:#263f35; background:#f6efdb; padding:24px; border:0; border-radius:16px; max-width:min(90vw,380px); }
+:is(#journey-load,#opening-place)::backdrop { background:#15292388; }
+:is(#journey-load,#opening-place) button { background:#284b40; color:#fff9e9; padding:12px 18px; border-radius:24px; }
+
+#atlas-place { max-width:min(100%,235px); border:1px solid #b9b29d; background:#fff9e9; color:#263f35; border-radius:14px; padding:7px; }
+#album-temporary a { text-decoration:underline; color:inherit; }
+@media (max-width:760px) {
+  #atlas-map header { gap:5px; padding:8px; }
+  #atlas-hint { display:none; }
+  #atlas-map header button { min-height:38px; padding:6px 9px; }
+  #atlas-place { flex:1; min-width:128px; }
+}
+
+/* City walks hide the old mountain HUD. The shared arrows live outside it. */
+body:not(.playing) #touch-controls { display:none; }
+@media (pointer:coarse) and (max-width:760px) {
+  body.playing #ways { bottom:125px; }
+  body.playing .quiet-actions { display:grid; grid-template-columns:repeat(2,46px); gap:5px; }
+  body.playing #touch-controls { opacity:1; }
+  body.playing #touch-controls button { width:44px; height:44px; }
+  body.flying #ways { bottom:164px; }
+  body.playing #toast { bottom:180px; background:#142c24db; }
+  body.playing #game-chip { margin-top:60px; }
+  body.playing #walk-season { padding:0; max-width:90px; }
+}

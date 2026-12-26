@@ -35,6 +35,28 @@ export function distanceToLine(x,z,points) {
   }return best;
 }
 
+// Planting checks the same finished paths thousands of times. Bucket each
+// segment with a margin so the exact distance test only visits local ones.
+export function routeClearance(routes, radius = 30) {
+  const cells = new Map(), cell = x => Math.floor(x / 64);
+  for (const {points} of routes) for (let i = 1; i < points.length; i++) {
+    const a = points[i-1], b = points[i], pair = [a,b];
+    const maxX = cell(Math.max(a[0],b[0])+radius), maxZ = cell(Math.max(a[2],b[2])+radius);
+    for (let x = cell(Math.min(a[0],b[0])-radius); x <= maxX; x++)
+      for (let z = cell(Math.min(a[2],b[2])-radius); z <= maxZ; z++) {
+        const key = x+','+z;
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(pair);
+      }
+  }
+  return (x,z,margin=8) => {
+    if (margin > radius) return routes.some(r => distanceToLine(x,z,r.points) < margin);
+    const nearby = cells.get(cell(x)+','+cell(z));
+    if (nearby) for (const pair of nearby) if (distanceToLine(x,z,pair) < margin) return true;
+    return false;
+  };
+}
+
 export function cityHills(places) {
   const heights={mufu:36,zijin:62,niushou:42,qixia:40,tangshan:30,yuejiang:15};
   return places.filter(p=>heights[p.id]).map(p=>({x:p.position[0],z:p.position[2],

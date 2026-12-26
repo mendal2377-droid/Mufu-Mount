@@ -45,7 +45,7 @@
     <dialog id="bus-pick" aria-label="Choose a bus"><form method="dialog"><header><b id="bus-here"></b><button aria-label="Close" value="close">×</button></header><div id="bus-lines"></div></form></dialog>
     <dialog id="metro-map" aria-label="Metro stations"><form method="dialog"><header><b id="metro-here"></b><button aria-label="Close" value="close">×</button></header><div id="metro-lines"></div></form></dialog>
     <nav id="ways" hidden aria-label="Ways to explore"><button data-way="walk" title="On foot · 1" aria-label="On foot (1)">🚶</button><button data-way="bike" title="Bike · 2" aria-label="Bike (2)">🚲</button><button data-way="boat" title="Boat · 3" aria-label="Boat (3)">⛵</button><button data-way="fly" title="Paraglider · 4" aria-label="Paraglider (4)">🪂</button></nav>
-    <div class="quiet-actions"><button id="kite-toggle" aria-label="Launch bird kite (K)" aria-pressed="false" title="Fly the bird kite · K"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 11 3 5 9 17 16 14 23 17 29 5 16 11 18 23 16 20 14 23Z" fill="currentColor"/><path d="M16 22q-5 3-1 7" fill="none" stroke="currentColor"/></svg></button><button id="walk-places" aria-label="Go to another place (G)" title="Go to another place · G" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a8 8 0 0 0-8 8c0 6 8 15 8 15s8-9 8-15a8 8 0 0 0-8-8Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="11" r="3" fill="currentColor"/></svg></button><button id="walk-menu" aria-label="Open exploration menu" title="Menu" hidden>☰</button></div>
+    <div class="quiet-actions"><button id="kite-toggle" aria-label="Launch bird kite (K)" aria-pressed="false" title="Fly the bird kite · K"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 11 3 5 9 17 16 14 23 17 29 5 16 11 18 23 16 20 14 23Z" fill="currentColor"/><path d="M16 22q-5 3-1 7" fill="none" stroke="currentColor"/></svg></button><button id="walk-camera" aria-label="Take a postcard or snapshot" title="Take a picture · P" hidden><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 10h6l2-4h8l2 4h6v16H4Z"/><circle cx="16" cy="17" r="5"/></svg></button><button id="walk-places" aria-label="Go to another place (G)" title="Go to another place · G" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3a8 8 0 0 0-8 8c0 6 8 15 8 15s8-9 8-15a8 8 0 0 0-8-8Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="11" r="3" fill="currentColor"/></svg></button><button id="walk-menu" aria-label="Open exploration menu" title="Menu" hidden>☰</button></div>
     <main id="welcome" class="welcome">
       <div class="load-track"><i id="load-bar"></i></div>
       <div id="load-status" role="status">Opening the mountain</div>
@@ -101,10 +101,11 @@
     <dialog id="album" aria-labelledby="album-title">
       <button id="album-close" aria-label="Close album">×</button>
       <div class="passport-head"><div><h2 id="album-title">Postcards <small>明信片</small></h2></div><div class="passport-count"><b id="album-count">0</b><span id="album-total">/ 36 views</span></div></div>
-      <p class="passport-how">Each place has two or three views, marked by a small floating card. Stand there and press <b>P</b> to take its postcard; <b>P</b> anywhere else keeps a snapshot. They stay in this browser, and you can download them to keep.</p>
+      <p class="passport-how">Each place has two or three views, marked by a small floating card. Use the camera or press <b>P</b> at a marked view for a postcard, or anywhere else for a snapshot. Download your favourites before leaving.</p>
+      <p role="status" id="album-temporary" hidden>This picture is only in this tab. <a download>Download before leaving</a></p>
       <div id="album-grid" role="list"></div>
       <div id="album-view" hidden><img id="album-view-img" alt="Postcard"><div><a id="album-view-save" class="primary" download>Download this postcard</a><button id="album-view-close" class="ghost">Back to the album</button></div></div>
-      <div class="passport-foot"><button id="album-download" class="primary">Download the album</button><button id="album-clear" class="ghost">Clear my postcards</button></div>
+      <div class="passport-foot"><button id="album-download" class="primary">Download postcard sheet (no snapshots)</button><button id="album-clear" class="ghost">Clear my postcards</button></div>
     </dialog>
     <dialog id="city-passport" aria-labelledby="passport-title">
       <button id="passport-close" aria-label="Close passport">×</button>
@@ -217,6 +218,7 @@
         <div id="memory-strip"></div>
       </aside>
 
+    </section>
       <div id="touch-controls" aria-label="Movement controls">
         <button data-move="forward" aria-label="Walk forward">↑</button>
         <div>
@@ -226,7 +228,6 @@
         </div>
         <div id="flight-touch" hidden><button data-move="up" aria-label="Fly higher">＋</button><button data-move="down" aria-label="Fly lower">−</button></div>
       </div>
-    </section>
     <div id="toast" role="status"></div>
     <dialog id="info">
       <button id="close-info" class="close" aria-label="Close help">×</button>
@@ -353,6 +354,6 @@
       </p>
       <button id="reset-notes">Reset my field notes</button>
     </dialog>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/entry.js"></script>
   </body>
 </html>

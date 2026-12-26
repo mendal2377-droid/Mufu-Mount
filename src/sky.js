@@ -5,7 +5,13 @@ import * as THREE from "three";
 // and a haze band that keeps the far ridges from cutting a hard line.
 const vertexShader = `
 varying vec3 vDir;
-void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+void main(){
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  #ifdef SKY_AT_FAR_PLANE
+    gl_Position.z = gl_Position.w;
+  #endif
+}`;
 
 const fragmentShader = `
 uniform float time, sunset, storm, snow, flash, dawn, night;

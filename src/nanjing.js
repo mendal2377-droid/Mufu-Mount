@@ -1,3 +1,4 @@
+import {decodeRelief} from './atlas-relief.js';
 import * as THREE from 'three';
 import {buildCityScene} from './city-scene.js';
 import {planPose,projectPin} from './plan.js';
@@ -21,23 +22,20 @@ import {createMusic} from './generative-music.js';
 import {createWorldNav} from './world-nav.js';
 import {createWorldTaxi} from './world-taxi.js';
 import {createRadio} from './radio.js';
-import {createAtlasMap} from './atlas-map.js';
+import {WORLDS} from './destinations.js';
 import {groundView} from './instance-upload.js';
 import {createArrivalCard,createQuietScreen} from './arrival-cards.js';
 import {POSTCARDS,createPostcardMarkers,composePostcard,createAlbumStore,placeName,albumSheet} from './postcards.js';
 
 // A separate illustrated atlas: its compressed map coordinates must never be
 // confused with the photo-informed, unregistered Mufu reconstruction.
-export async function createNanjing({camera,orbit,controls,postfx,state,shared,baseScene,kite,keys,reset,onMufu,onWeather,toast,rain,snow,audio,soundButton}) {
-  const response=await fetch('/city/nanjing.json');
-  if(!response.ok)throw Error('Nanjing map unavailable');
-  const data=await response.json();
-  // Optional: roads baked offline. Missing or stale, the scene computes them instead.
+export async function createNanjing({entry,camera,orbit,controls,postfx,state,shared,baseScene,kite,keys,reset,loadWalk,onMufu,onWeather,toast,rain,snow,audio,soundButton}) {
+  const {data,atlas}=entry;
   const roads=await fetch('/city/roads.json').then(r=>r.ok?r.json():null).catch(()=>null);
   const loader=new THREE.TextureLoader();
-  const [foliage,meadow,tiles,brick,ochre,glass]=await Promise.all([
-    loader.loadAsync('/city/art/foliage-gouache-v1.png'),loader.loadAsync('/city/art/meadow-gouache-v1.webp'),
-    ...['tiles','brick','ochre','glass'].map(name=>loader.loadAsync(`/city/art/${name}-gouache-v1.webp`))]);
+  const [foliage,meadow,tiles,brick,ochre,glass]=[
+    loader.load('/city/art/foliage-gouache-v1.png'),loader.load('/city/art/meadow-gouache-v1.webp'),
+    ...['tiles','brick','ochre','glass'].map(name=>loader.load(`/city/art/${name}-gouache-v1.webp`))];
   for(const t of [foliage,meadow,tiles,brick,ochre,glass]){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;}
   meadow.wrapS=meadow.wrapT=THREE.RepeatWrapping;
   for(const t of [tiles,brick,ochre,glass])t.wrapS=t.wrapT=THREE.MirroredRepeatWrapping;
@@ -83,39 +81,14 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       }
     };mat.customProgramCacheKey=()=>`city-ink-v2-${leaves?'leaves':land?'terrain':stone?'stone':wood?'wood':architectural?'architecture':'paper'}`;return mat;
   }
-  const built=buildCityScene(data,shared,inkMaterial,{roads}),{scene,places,routes,ground}=built;
+  const relief=decodeRelief(await entry.relief);
+  const built=buildCityScene(data,shared,inkMaterial,{roads,relief}),{scene,places,routes,ground}=built;
   const cityDirection=new THREE.Vector3(),skyShared={...shared,uSunDir:{value:cityDirection},uPainted:{value:1},uBank:{value:0}};
   const sky=createSkyDome(scene,skyShared).dome;sky.scale.setScalar(5);
   const hemi=new THREE.HemisphereLight(0xcfe6ff,0x7d9456,2.2),sun=new THREE.DirectionalLight(0xffe7b8,2.0);
   scene.add(hemi,sun,sun.target);
   const cityRain=rain.clone(),citySnow=snow.clone();scene.add(cityRain,citySnow);
-  // Landmarks rebuilt in Blender (true metres, free walking) replace their atlas walk. Each is
-  // fetched on first visit and kept; the atlas pin and its stamps stay as they are.
-  // Pin id -> the Blender world it opens and where it lands. Neighbouring pins share a world.
-  const WORLDS={zhongshan:{world:'zhongshan',spawn:'axis'},
-    jiming:{world:'north',spawn:'jiming',weather:'morning'},xuanwu:{world:'north',spawn:'xuanwu',weather:'morning'},
-    // The old south city is best at dusk, when the lanterns and windows glow.
-    qinhuai:{world:'oldsouth',spawn:'qinhuai',weather:'sunset'},zhonghua:{world:'oldsouth',spawn:'zhonghua',weather:'sunset'},
-    mendong:{world:'oldsouth',spawn:'mendong',weather:'sunset'},
-    palace:{world:'palace',spawn:'palace',weather:'morning'},
-    // The bridge at dusk: the magnolia lamps lit, the city's towers glowing downriver.
-    bridge:{world:'bridge',spawn:'bridge',weather:'sunset'},
-    niushou:{world:'niushou',spawn:'niushou',weather:'morning'},
-    // Qixia is an autumn world: red maples in low gold light.
-    qixia:{world:'qixia',spawn:'qixia',weather:'sunset'},
-    // Tiny Nanjing, the continuous city from Xinjiekou to the Yangtze (pilot): in at Gulou below Zifeng.
-    zifeng:{world:'core',spawn:'gulou',weather:'sunset'},
-    // Mufu Mountain merged into Tiny Nanjing at its real place, in at the hike's start. The menu's
-    // "Detailed Mufu walk" keeps the original morning walk with its photographs.
-    mufu:{world:'core',spawn:'mufu',weather:'morning'},
-    // Places the city or Zhongshan world already holds, landed at points of their own (x, z in the world's
-    // frame): Yuejiang Tower from the open hillside east of it, Mochou Lake's willowed shore, Purple
-    // Mountain's Toutuo Ridge from above its cable-car station (blender/core_landmarks.py), Ming Xiaoling. The Nanjing Eye and the Third Yangtze Bridge
-    // lie beyond every world and stay views from the air.
-    yuejiang:{world:'core',spawn:{at:[-3880,-6009],look:[-4008,-6009]},weather:'morning'},
-    mochou:{world:'core',spawn:{at:[-2578,134],look:[-2500,400]},weather:'morning'},
-    zijin:{world:'core',spawn:{at:[5048,-3376],look:[5038,-3410]},weather:'morning'},
-    xiaoling:{world:'zhongshan',spawn:'xiaoling',weather:'morning'}},worlds={};
+  const worlds={};
   let world=null,worldBounds=null,lastSeatHint=-10,lastLanternHint=-30,worldSkip=false,lastWeather={};
   // The home page opens on Tiny Nanjing (the 'core' world) seen from the air, once it has loaded;
   // until then, and if it fails, the illustrated atlas stands in. Pins sit on their true positions.
@@ -129,7 +102,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     return {position:[x,(w.ground(x,-y)??(edge?40:25))+30,-y],edge,km:Math.round(d/1000)};
   }
   function showHome(w){
-    if(!state.overview||world)return;
+    if(!state.overview||world||atlas.isOpen)return;
     home=w;w.overview=true;scene.remove(camera);w.scene.add(camera);postfx.setScene(w.scene);w.traveller.root.visible=false;
     for(const r of records){const h=homePosition(r.p,w);r.home=h.position;r.pin.classList.toggle('edge',h.edge);
       r.pin.querySelector('.city-label').dataset.km=h.edge?`${h.km} km`:'';}
@@ -149,41 +122,100 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   function showWays(){const nav=$('#ways');if(!nav)return;nav.hidden=!world;if(!world)return;
     nav.querySelector('[data-way="boat"]').hidden=!world.canBoat;
     const way=state.flying?'fly':world.vehicle;for(const b of nav.children)b.classList.toggle('active',b.dataset.way===way);}
-  function exitWorld(){if(!world)return;$('#ways').hidden=true;music?.stop();radio?.off();world.nav?.show(false);world.taxi?.show(false);world.stand();world.scene.remove(camera);world=null;scene.add(camera);postfx.setScene(scene);}
-  async function enterWorld(p,opts){
+  function exitWorld(){if(!world)return;
+    $('#walk-camera').hidden=true;nearView=lastNearView=null;
+    $('#ways').hidden=true;music?.stop();radio?.off();world.nav?.show(false);world.taxi?.show(false);world.stand();world.scene.remove(camera);world=null;scene.add(camera);postfx.setScene(scene);}
+  function loadHome(){
+    home3d=true;
+    homeLoad||=(worlds.core||=loadLandmarkWorld('core',{shared,skyShared,bands,rain,snow}).catch(e=>{delete worlds.core;homeLoad=null;throw e;}));
+    homeLoad.then(w=>{if(active&&home3d)showHome(w);}).catch(e=>console.warn('home city',e));
+  }
+  // An old load may finish after Back, or after a second visit to the same pin.
+  let visit=0;
+  const loading=document.createElement('dialog');
+  loading.id='journey-load';
+  loading.innerHTML='<strong></strong><p role="status"></p><button>Back to map</button> <button hidden>Retry</button>';
+  document.body.append(loading);
+  const [back,retry]=loading.querySelectorAll('button');
+  back.onclick=()=>{home3d=false;api.showPlan();};
+  loading.oncancel=e=>{e.preventDefault();back.click();};
+  async function arrive(p,opts){
+    const token=visit;
+    loading.querySelector('strong').textContent=p.name+' · '+p.zh;
+    const status=loading.querySelector('p');
+    status.textContent=opts.walk?'Preparing the mountain paths…':'Preparing the streets…';
+    retry.hidden=true;
+    loading.showModal();
+    try{
+      if(opts.walk){
+        await loadWalk();
+        if(token!==visit)return;
+        loading.close();
+        onMufu(opts.destination);
+      }else await enterWorld(p,opts,token);
+    }catch(error){
+      if(token!==visit)return;
+      if(!loading.open)loading.showModal();
+      console.warn('Arrival failed',error);
+      status.textContent='This place could not load. Check your connection and try again.';
+      retry.hidden=false;
+      retry.onclick=()=>api.enter(p.id,opts);
+    }
+  }
+  async function enterWorld(p,opts,token){
     const id=WORLDS[p.id].world;
-    if(!worlds[id]){toast(`${p.name} ${p.zh} · on the wind…`);
-      worlds[id]=loadLandmarkWorld(id,{shared,skyShared,bands,rain,snow}).catch(e=>{delete worlds[id];throw e;});}
-    let w;
-    try{w=await worlds[id];}catch(e){console.error(e);toast(`${p.name} could not load`);return;}
-    // The visitor may have gone back to the map or elsewhere while it loaded.
-    if(!active||state.overview||selected!==p)return;
+    if(!worlds[id]){
+      worlds[id]=loadLandmarkWorld(id,{shared,skyShared,bands,rain,snow,landing:opts.landing,landingId:opts.spawn ? null : p.id,entrySpawn:opts.spawn||WORLDS[p.id].spawn,onProgress:f=>{
+        if(token===visit && f>0) loading.querySelector('p').textContent=f>=1?'Preparing the paths…':`Loading scenery · ${Math.floor(f*100)}%`;
+      }}).catch(e=>{delete worlds[id];throw e;});}
+    const w=await worlds[id];
+    if(token!==visit||!active||state.overview||selected!==p)return;
+    if(w.expand && (opts.spawn || w.landingId!==p.id)) await w.expand();
+    if(w.stream && (!w.expand || w.expanded)){
+      const feet=w.spawn(opts.spawn||WORLDS[p.id].spawn).feet;
+      const scenery=w.stream.ensure(feet);
+      w.nav?.prepareArrival(feet);
+      w.preparePinTrees(feet);
+      await scenery;
+    }
+    if(token!==visit||!active||state.overview||selected!==p)return;
+    loading.close();
     exitWorld();world=w;scene.remove(camera);w.scene.add(camera);postfx.setScene(w.scene);
-    // Jinling Keepsakes in this world, hung once (the same progress as the atlas's lanterns).
-    // Benches at the places a visitor stops to look (src/world-seats.js), placed once.
-    if(w.benches===undefined)w.benches=createWorldSeats({world:w});
-    // Postcard views (src/postcards.js): their markers, placed once a world. A view's look point is
-    // its spawn's own (up the stair, up at a pagoda); the walking spawn levels it to eye height.
-    if(w.postcards===undefined)w.postcards=createPostcardMarkers({world:w,scene:w.scene,spawnOf:spec=>{const s=w.spawn(spec),raw=typeof spec==='string'?w.meta.spawns[spec]:null;
-      return {feet:s.feet,look:raw?raw.look:[spec.look[0],s.feet[1]+4,spec.look[1]]};}});
-    // Cars and e-bikes on the roads (src/world-traffic.js), loaded once; null where a world has no streets.json.
-    if(w.traffic===undefined){w.traffic=null;createWorldTraffic({world:w,lightsOn:()=>shared.night.value*1.2+shared.sunset.value*.5}).then(tr=>{w.traffic=tr;});}
-    // People on the footways, pedestrian streets and lake paths (src/world-people.js).
-    if(w.people===undefined){w.people=null;createWorldPeople({world:w,lite:shared.lite}).then(p=>{w.people=p;});}
-    // Boats out on Xuanwu Lake (src/xuanwu-boats.js); null in a world without it.
-    if(w.boats===undefined)w.boats=w.id==='core'?createXuanwuBoats({world:w}):null;
-    // Birds: in the trees and on the ground round the walker, and Xuanwu Lake's winter flocks (src/world-birds.js).
-    // Cyclists on the leisure cycleways (src/world-cyclists.js): the riverside, Purple Mountain's greenway.
-    if(w.cyclists===undefined){w.cyclists=null;createWorldCyclists({world:w}).then(c=>{w.cyclists=c;});}
-    if(w.birds===undefined)w.birds=w.id==='core'?createWorldBirds({world:w,season:shared.season}):null;
-    if(w.keepsakes===undefined)w.keepsakes=createWorldLanterns({world:w,game,camera,onPick:(id,index,r)=>gameView.present(id,index,r)});
-    // Journeys (src/world-journeys.js): real trips to make here, ticked off in the menu.
-    if(w.journeys===undefined)w.journeys=createJourneys(w.id,storage);
-    // The map, its routes and the taxis (src/world-nav.js, src/world-taxi.js): where there are streets.
-    if(w.nav===undefined){w.nav=null;createWorldNav({world:w,toast}).then(n=>{w.nav=n;if(n){n.openMap=()=>api.openMap();if(world===w)n.show(true);}
-      if(n)createWorldTaxi({world:w,nav:n,toast,storage}).then(t=>{w.taxi=t;}).catch(e=>console.warn('Taxis did not load',e));}).catch(e=>console.warn('The map did not load',e));}
-    else w.nav?.show(true);
-    $('#city-journeys-open').hidden=!w.journeys;
+    const populate=()=>{
+      if(world!==w)return;
+      // Jinling Keepsakes in this world, hung once (the same progress as the atlas's lanterns).
+      // Benches at the places a visitor stops to look (src/world-seats.js), placed once.
+      if(w.benches===undefined)w.benches=createWorldSeats({world:w});
+      // Postcard views (src/postcards.js): their markers, placed once a world. A view's look point is
+      // its spawn's own (up the stair, up at a pagoda); the walking spawn levels it to eye height.
+      if(w.postcards===undefined)w.postcards=createPostcardMarkers({world:w,scene:w.scene,spawnOf:spec=>{const s=w.spawn(spec),raw=typeof spec==='string'?w.meta.spawns[spec]:null;
+        return {feet:s.feet,look:raw?raw.look:[spec.look[0],s.feet[1]+4,spec.look[1]]};}});
+      // Cars and e-bikes on the roads (src/world-traffic.js), loaded once; null where a world has no streets.json.
+      if(w.traffic===undefined){w.traffic=null;createWorldTraffic({world:w,lightsOn:()=>shared.night.value*1.2+shared.sunset.value*.5}).then(tr=>{w.traffic=tr;});}
+      // People on the footways, pedestrian streets and lake paths (src/world-people.js).
+      if(w.people===undefined){w.people=null;createWorldPeople({world:w,lite:shared.lite}).then(p=>{w.people=p;});}
+      // Boats out on Xuanwu Lake (src/xuanwu-boats.js); null in a world without it.
+      if(w.boats===undefined)w.boats=w.id==='core'?createXuanwuBoats({world:w}):null;
+      // Birds: in the trees and on the ground round the walker, and Xuanwu Lake's winter flocks (src/world-birds.js).
+      // Cyclists on the leisure cycleways (src/world-cyclists.js): the riverside, Purple Mountain's greenway.
+      if(w.cyclists===undefined){w.cyclists=null;createWorldCyclists({world:w}).then(c=>{w.cyclists=c;});}
+      if(w.birds===undefined)w.birds=w.id==='core'?createWorldBirds({world:w,season:shared.season}):null;
+      if(w.keepsakes===undefined)w.keepsakes=createWorldLanterns({world:w,game,camera,onPick:(id,index,r)=>gameView.present(id,index,r)});
+      // Journeys (src/world-journeys.js): real trips to make here, ticked off in the menu.
+      if(w.journeys===undefined)w.journeys=createJourneys(w.id,storage);
+      // The map, its routes and the taxis (src/world-nav.js, src/world-taxi.js): where there are streets.
+      if(w.nav===undefined){w.nav=null;createWorldNav({world:w,toast}).then(n=>{w.nav=n;if(n){n.openMap=()=>api.openMap();if(world===w)n.show(true);}
+        if(n)createWorldTaxi({world:w,nav:n,toast,storage}).then(t=>{w.taxi=t;}).catch(e=>console.warn('Taxis did not load',e));}).catch(e=>console.warn('The map did not load',e));}
+      else w.nav?.show(true);
+      $('#city-journeys-open').hidden=!w.journeys;
+    };
+    if(w.expand && !w.expanded){
+      $('#city-journeys-open').hidden=true;
+      w.expand().then(populate).catch(e=>{
+        console.warn('City extension',e);
+        if(world===w)toast('Only nearby streets loaded. Reopen this pin to retry.');
+      });
+    }else populate();
     w.setVehicle('walk');showWays();
     // Flight bounds: the map's own extent (skyline_clip, three.js x and z) where it has one, else
     // every walk grid (single-grid fields x0/nx are gone: they left the paraglider at NaN).
@@ -192,10 +224,12 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       :new THREE.Box3(new THREE.Vector3(Math.min(...grids.map(g=>g.x0))-150,-60,Math.min(...grids.map(g=>-(g.y0+g.ny*(g.cell||w.meta.walk.cell))))-150),
         new THREE.Vector3(Math.max(...grids.map(g=>g.x0+g.nx*(g.cell||w.meta.walk.cell)))+150,700,Math.max(...grids.map(g=>-g.y0))+150));
     const s=w.spawn(opts.spawn||WORLDS[p.id].spawn);setArrivalCamera(camera,s.position,s.look);camera.near=.1;camera.updateProjectionMatrix();
-    // Pins and menus arrive by paraglider: the descent shows the whole place and hides any
-    // remaining load. Programmatic entry (tests, debug) lands at once.
+    // The local city landing is already walkable. A high descent here would
+    // show distant streets that are still streaming and cost another 15 s.
     titleCard.hide();quiet.wake();
-    if(opts.drop){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
+    $('#walk-camera').hidden=false;
+    try{storage?.setItem('nanjing-last-place',p.id);}catch{}
+    if(opts.drop && !w.expand && !matchMedia('(prefers-reduced-motion: reduce)').matches){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
     else{w.placeAt(s);titleCard.show(p,w.body);walkHint();}
   }
   const bounds=new THREE.Box3().setFromPoints(built.rings.flat().map(p=>new THREE.Vector3(...p))).expandByScalar(500);
@@ -206,10 +240,10 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   // the city N, G, M, the pin button and the minimap open it. Where the visitor is counts only in the
   // core city, the map's own frame.
   let home3d=false;
-  const atlas=createAtlasMap({data,places,toast,walkIn:id=>!!WORLDS[id],facts:id=>FACTS[id]?.[0]?.t||'',
+  Object.assign(entry.actions,{toast,view3d:loadHome,
     ctx:()=>{const inCity=!!world&&world.id==='core'&&!state.overview;
       return {world:world?.id==='core'?world:home,inCity,body:inCity?world.body:null,heading:inCity?world.heading:0,route:inCity?world.nav?.route:null,clear:()=>world?.nav?.clear()};},
-    go:id=>api.enter(id,{drop:true}),
+    go:(id,landing)=>api.enter(id,{drop:true,landing}),
     // To a station: its nearest entrance in the world (the station's map point lies inside a block).
     lead:(x,z,label,car,station)=>{if(station&&world?.transit){const b=world.body,e=world.transit.entrances.filter(q=>q.stop.name===station)
         .sort((p,q)=>Math.hypot(p.spot[0]-b.x,p.spot[1]-b.z)-Math.hypot(q.spot[0]-b.x,q.spot[1]-b.z))[0];if(e){x=e.spot[0];z=e.spot[1];}}
@@ -247,7 +281,18 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     audio?.chime?.();
     const image=await new Promise(r=>card.toBlob(r,'image/jpeg',.86));
     const rec={id:v?v.pc.id:`snap-${Date.now()}`,snap:!v,place:place?.id,title,taken:Date.now(),season:state.season,hour:state.hour,image};
-    await albumStore.put(rec);
+    if(!image){toast('The picture could not be created. Please try again.');return;}
+    if(!await albumStore.put(rec)){
+      if(v)keptIds.add(v.pc.id);
+      api.album();
+      const notice=$('#album-temporary');
+      notice.hidden=false;
+      const link=notice.querySelector('a');
+      if(link.href)URL.revokeObjectURL(link.href);
+      link.href=URL.createObjectURL(image);
+      link.download='nanjing-'+rec.id+'.jpg';
+      return rec;
+    }
     if(v){keptIds.add(v.pc.id);toast(`Postcard kept · ${title} · ${keptIds.size} of ${POSTCARDS.length} views · B album`);}
     else toast(`Snapshot kept · B album${keptIds.size<POSTCARDS.length?' · the floating cards mark postcard views':''}`);
     if($('#album')?.open)renderAlbum();
@@ -271,7 +316,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
   // The controls, said on landing for the first three arrivals in this browser; after that the
   // title card speaks for the place and the help (?) holds the keys.
   function walkHint(){let n=0;try{n=+(localStorage.getItem('mufu-walk-hints')||0);localStorage.setItem('mufu-walk-hints',String(n+1));}catch{}
-    if(n<3)toast('W walk · A D turn · Shift run · F sit · V view · K glide · N map');}
+    if(n<3)toast(matchMedia('(pointer: coarse)').matches?'Hold ▲ to walk · drag to look · tap the map to return':'Hold W to walk · drag to look · N for the map');}
   // Routes now include the streets between landmarks, so a walker can pass from
   // one corridor to another where they meet. Boxes keep the per-frame test cheap.
   const boxes=routes.map(r=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const q of r.points){a=Math.min(a,q[0]);c=Math.max(c,q[0]);b=Math.min(b,q[2]);d=Math.max(d,q[2]);}
@@ -482,15 +527,17 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const way=state.flying?'fly':world.vehicle;if(way!==lastWay){lastWay=way;showWays();}
     if(music?.playing&&!world.seated&&!world.riding)music.stop();
     music?.update();
-    if(world.gliding&&(keys.size>0||worldSkip)){world.endGlide();toast(`${selected.name} ${selected.zh} · W walk · A D turn · Shift run · F sit · V view · K glide`);}
+    if(world.gliding&&(keys.size>0||worldSkip)){
+      world.endGlide();titleCard.show(selected,world.body);walkHint();
+    }
     worldSkip=false;
     const wasGliding=world.gliding;
     world.frame(dt,t,weather,cityDirection,camera);
     // Cars and walkers drawn only in or near the camera's view (src/instance-upload.js inView).
     const view=groundView(camera,viewDir);
-    world.traffic?.update(t,weather.hour??12,camera.position,view);
+    world.traffic?.update(t,weather.hour??12,camera.position,view,shared.cityRange.value && camera.position.y<100 ? 185 : undefined);
     world.people?.update(t,weather.hour??12,camera.position,world.body,view);
-    world.boats?.update(t,weather.hour??12);
+    world.boats?.update(t,weather.hour??12,camera.position);
     world.birds?.update(t,weather.hour??12,camera.position);
     world.cyclists?.update(t,weather.hour??12,camera.position);
     world.nav?.update(t,camera);
@@ -513,7 +560,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     titleCard.update(dt,world.body);
     // Postcard views: the one within reach, said once as the visitor comes to it.
     nearView=world.postcards?.update(t,world.body,keptIds)||null;
-    if(nearView&&nearView!==lastNearView)toast(`P · a postcard: ${nearView.pc.title}${keptIds.has(nearView.pc.id)?' (kept; P again to retake)':''}`);
+    if(nearView&&nearView!==lastNearView)toast(`Camera · P · a postcard: ${nearView.pc.title}${keptIds.has(nearView.pc.id)?' (kept; P again to retake)':''}`);
     lastNearView=nearView;
     quiet.update(dt,state.moving||Math.abs(world.vspeed||0)>.5,!document.querySelector('dialog[open]'));
     // Keepsake lanterns: found by walking or riding the bike into them, not from a bus, train or boat.
@@ -563,18 +610,17 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       camera.position.fromArray(pose.position);camera.lookAt(...pose.look);camera.rotation.z=0;
       state.overview=false;flying(true);keys.clear();},
     get active(){return active;},get scope(){return scope;},get selected(){return selected;},
-    showPlan(){arrival=null;gameView.cancelRun();exitWorld();leaveHome();useScene();scope='central';flying(false);state.playing=false;state.overview=true;state.moving=false;state.photoMode=false;
+    showPlan(){visit++;loading.close();arrival=null;gameView.cancelRun();exitWorld();leaveHome();useScene();scope='central';flying(false);state.playing=false;state.overview=true;state.moving=false;state.photoMode=false;
       orbit.enabled=true;document.body.classList.remove('playing','photo-mode','locked');document.body.classList.add('plan-mode');
       $('#nanjing-home').hidden=false;$('#walk-environment').hidden=true;$('#walk-menu').hidden=true;$('#walk-places').hidden=true;$('#back-to-plan').hidden=true;
       $('#city-scope').value=scope;frameMap();
-      homeLoad||=(worlds.core||=loadLandmarkWorld('core',{shared,skyShared,bands,rain,snow}).catch(e=>{delete worlds.core;homeLoad=null;throw e;}));
-      homeLoad.then(showHome).catch(e=>console.warn('home city',e));
-      // The home page opens on the flat map, unless the visitor chose the 3D view this visit.
-      if(!home3d)atlas.open({home:true,onView3d:()=>{home3d=true;}});},
+      if(atlas.isOpen)return;
+      if(home3d)loadHome();
+      else atlas.open({home:true,onView3d:loadHome});},
     // `drop` plays the descent onto the avenue. Pins and menus ask for it;
     // programmatic entry (tests, the debug API) stays instant and deterministic.
-    enter(id,opts={}){const p=places.find(p=>p.id===id);if(!p)throw Error('Unknown Nanjing destination');atlas.close();leaveHome();
-      if(id==='mufu'&&opts.walk){api.leave();onMufu();return;}
+    enter(id,opts={}){const p=places.find(p=>p.id===id);if(!p)throw Error('Unknown Nanjing destination');visit++;loading.close();atlas.close();leaveHome();
+      if(id==='mufu'&&opts.walk)return arrive(p,opts);
       exitWorld();useScene();reset();clearOrbitMotion(orbit);selected=p;currentRoute=p.route;flying(false);gameView.cancelRun();arrival=null;
       const mood=WORLDS[id]?.weather||p.vista?.weather;
       if(opts.drop&&!userWeather&&mood&&state.weather!==mood)onWeather(mood);
@@ -585,7 +631,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       document.body.classList.remove('plan-mode','photo-mode');document.body.classList.add('playing');$('#nanjing-home').hidden=true;
       $('#walk-environment').hidden=false;$('#walk-menu').hidden=false;$('#walk-places').hidden=false;$('#back-to-plan').hidden=false;
       // atlas: stay in the atlas even where a landmark has its own world (the wind run starts at the bridge).
-      if(WORLDS[id]&&!opts.atlas){arrival=null;enterWorld(p,opts);return;}
+      if(WORLDS[id]&&!opts.atlas){arrival=null;return arrive(p,opts);}
       if(!arrival)toast(`${p.name} ${p.zh} · W walk · A D turn · drag to look · N map · K to fly`);},
     leave(){if(!active)return;exitWorld();flying(false);$('#walk-places').hidden=true;$('#city-places')?.close();active=false;reset();baseScene.add(camera);postfx.setScene(baseScene);
       $('#nanjing-home').hidden=true;$('#city-menu').close();document.body.classList.remove('city-mode');
@@ -667,7 +713,7 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
       toast(world.taxi.hail());},
     get radioStation(){return radio?.station?.id||null;},
     openMap(){if(!active)return;controls.unlock();keys.clear();$('#city-menu').close();titleCard.hide();quiet.wake();
-      atlas.open({home:state.overview,onView3d:()=>{home3d=true;if(!state.overview)api.showPlan();}});},
+      atlas.open({home:state.overview,onView3d:loadHome});},
     get atlas(){return atlas;},
     radio(){if(!world||!radio)return;if(world.vehicle==='walk'&&!world.riding){toast('The radio plays in the taxi, on the bike and in the boat');return;}
       if(audio?.started){radio.next(lastWeather);return;}
@@ -746,12 +792,20 @@ export async function createNanjing({camera,orbit,controls,postfx,state,shared,b
     const order=new Map(POSTCARDS.map((p,i)=>[p.id,i]));cards.sort((a,b)=>order.get(a.id)-order.get(b.id));
     const blob=await albumSheet(cards),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nanjing-postcards.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);};
   let clearArmed=0;$('#album-clear').onclick=async()=>{if(Date.now()-clearArmed>4000){clearArmed=Date.now();$('#album-clear').textContent='Click again to clear every postcard';return;}
-    clearArmed=0;$('#album-clear').textContent='Clear my postcards';await albumStore.clear();keptIds=new Set();renderAlbum();};$('#city-passport-plan').onclick=()=>api.passport(true);
+    clearArmed=0;$('#album-clear').textContent='Clear my postcards';await albumStore.clear();
+    const notice=$('#album-temporary'),link=notice.querySelector('a');
+    if(link.href)URL.revokeObjectURL(link.href);
+    link.removeAttribute('href');notice.hidden=true;keptIds=new Set();renderAlbum();};$('#city-passport-plan').onclick=()=>api.passport(true);
   $('#passport-close').onclick=()=>api.passport(false);
   $('#city-journeys-open').onclick=()=>api.journeys(true);$('#journeys-close').onclick=()=>api.journeys(false);
   $('#journeys-reset').onclick=()=>{if(world?.journeys&&confirm('Clear the journeys you have made?')){world.journeys.reset();renderJourneys();}};
   // Each composed view has the light it looks best in; a visitor who has chosen their own keeps it.
   $('#walk-weather').addEventListener('change',()=>{userWeather=true;});$('#city-weather').addEventListener('click',()=>{userWeather=true;});
+  $('#walk-camera').onclick=async()=>{
+    if(world?.gliding){worldSkip=true;return;}
+    const picture=await takePostcard();
+    if(picture&&!$('#album').open)api.album();
+  };
   $('#walk-places').onclick=()=>api.openMap();$('#city-open-map')?.addEventListener('click',()=>{home3d=false;api.openMap();});$('#places-close').onclick=()=>$('#city-places').close();
   $('#places-map').onclick=()=>{$('#city-places').close();api.showPlan();};
   $('#passport-run').onclick=()=>{api.passport(false);api.startWindRun();};

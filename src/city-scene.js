@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
-import {cityPoint,inRing,ribbon,distanceToLine,cityRiverSurfaces} from "./city-geography.js";
+import {cityPoint,inRing,ribbon,distanceToLine,routeClearance,cityRiverSurfaces} from "./city-geography.js";
 import {createCityTerrain,AXIS} from './city-terrain.js';
 import {createCityLandscape} from './city-landscape.js';
 import {paintCityWater} from './city-art.js';
@@ -28,7 +28,7 @@ export function buildCityScene(data, shared, makeMaterial, options = {}) {
   const rings=data.boundary.map(r=>r.map(p=>cityPoint(p,data)));
   const riverLines=cityRiverSurfaces(data);
   const lakes=data.lakes.map(l=>({...l,outer:l.outer.map(r=>r.map(p=>cityPoint(p,data))),inner:l.inner.map(r=>r.map(p=>cityPoint(p,data)))}));
-  const terrain=createCityTerrain(places,riverLines,lakes,rings),{hills,ground,wet}=terrain;
+  const terrain=createCityTerrain(places,riverLines,lakes,rings,options.relief),{hills,ground,wet}=terrain;
   const materials={
     terrain:makeMaterial('City relief paper',[1,1,1]),
     // A hand-painted storybook palette: warm cream plaster, verdigris-teal roofs,
@@ -483,9 +483,10 @@ export function buildCityScene(data, shared, makeMaterial, options = {}) {
       block(lx,ly,lz,.17,4.6,.17,'red');beam([lx,ly+4.4,lz],[ex,ly+4.7,ez],.08,'red');lantern(ex,ly+4.0,ez,1);
     }
   });
+  const blocked=routeClearance(routes);
   hills.forEach(h=>{for(let i=0;i<120;i++){
     const a=random()*Math.PI*2,r=(.35+random()*.8)*h.radius,x=h.x+Math.cos(a)*r,z=h.z+Math.sin(a)*r;
-    if(wet(x,z)||places.some(p=>Math.hypot(x-p.position[0],z-p.position[2])<38)||routes.some(route=>distanceToLine(x,z,route.points)<8))continue;
+    if(wet(x,z)||places.some(p=>Math.hypot(x-p.position[0],z-p.position[2])<38)||blocked(x,z))continue;
     tree(x,z,.7+random()*1.2);
   }});
   // Generic blocks communicate the urban fabric. They are deliberately omitted
@@ -493,7 +494,7 @@ export function buildCityScene(data, shared, makeMaterial, options = {}) {
   for(let i=0;i<1800;i++){
     const gx=Math.floor((random()-.5)*15)*100,gz=Math.floor((random()-.5)*13)*100;
     const x=gx+18+random()*65,z=gz+18+random()*65;
-    if(wet(x,z)||terrain.relief(x,z)>8||routes.some(r=>distanceToLine(x,z,r.points)<30)||places.some(p=>Math.hypot(x-p.position[0],z-p.position[2])<95))continue;
+    if(wet(x,z)||terrain.relief(x,z)>8||blocked(x,z,30)||places.some(p=>Math.hypot(x-p.position[0],z-p.position[2])<95))continue;
     const old=places.find(p=>p.id==='qinhuai').position,modern=places.find(p=>p.id==='zifeng').position;
     const historic=Math.hypot(x-old[0],z-old[2])<280,cbd=Math.hypot(x-modern[0],z-modern[2])<180;
     const h=historic?4+random()*5:cbd?18+random()**2*43:5+random()**2*22,w=8+random()*9,d=8+random()*9;
@@ -541,7 +542,7 @@ export function buildCityScene(data, shared, makeMaterial, options = {}) {
     }
   }
   console.info(`[city] scene geometry ready ${Math.round(performance.now()-buildStart)} ms in`);
-  const landscape=createCityLandscape({terrain,places,routes,riverLines,materials,planting,shared,scene});
+  const landscape=createCityLandscape({terrain,places,routes,blocked,riverLines,materials,planting,shared,scene});
   const meshes=[];
   batches.forEach((geos,key)=>{
     const merged=mergeGeometries(geos);geos.forEach(g=>g.dispose());

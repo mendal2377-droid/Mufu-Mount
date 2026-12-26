@@ -1,3 +1,4 @@
+import {smoothPoses} from './pose-normals.js';
 import * as THREE from 'three';
 import {uploadInstances, uploadFirst} from './instance-upload.js';
 
@@ -17,6 +18,32 @@ const SHIRTS = [[1, 1, 1], [1.25, 1.1, .95], [.8, .9, 1.15], [1.15, .85, .85], [
 export const STRIDE = 1.3;            // metres walked in one cycle of the baked walk (two steps; ours, from its feet)
 
 const linear = c => c.map(v => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4));
+const hairPalette = new Set([0x5c3e2a,0x8b7643,0x7f403d,0x49433a,0x9c9c9c,0x8a6d40,0x7f6132]);
+
+// Reuse the five latitudes of the old hand mesh. Each section gives
+// distance from wrist, forward offset, inward curl and two radii in mm.
+// Full rings near the tips give the fingers round pads instead of points.
+function handProfile(part) {
+  const hand = [];
+  function sweep(rings) {
+    for(let v=0;v<part.count;v++){
+      const t=part.getY(v), ring=Math.round(Math.acos(t)*4/Math.PI);
+      const [down,front,curl,width,depth]=rings[ring];
+      const r=Math.sqrt(1-t*t)||1;
+      hand.push([-down/1000,(front+width*part.getX(v)/r)/1000,(curl+depth*part.getZ(v)/r)/1000]);
+    }
+  }
+  sweep([[-31,0,0,0,0],[-6,0,0,34,30],[44,3,0,49,29],[82,1,1,46,22],[102,5,4,0,0]]);
+  sweep([[12,21,5,0,0],[35,33,9,18,19],[57,53,14,16,16],[85,60,29,12,13],[94,57,35,0,0]]);
+  for(let i=0;i<4;i++){
+    const x=(i-1.5)*22, l=[51,65,74,72][i], bend=43-i*7, w=i===0?10:11;
+    const base=[80,84,85,82][i];
+    sweep([[base-18,x*.8,1,0,0],[base-3,x,2,w+1,13],
+      [base+l*.51,x*1.06,3+bend*.22,w,12],
+      [base+l-6,x*1.08,bend-8,w-1,10],[base+l,x*1.07,bend,0,0]]);
+  }
+  return hand;
+}
 
 /** Load the figures; null if they cannot be had (the walkers then keep their simple figures). */
 export async function loadFigures({scene, bands, cap = 600}) {
@@ -27,23 +54,188 @@ export async function loadFigures({scene, bands, cap = 600}) {
   if (!meta || !bin) return null;
   const F = meta.frames, lo = meta.lo, span = meta.hi.map((h, i) => h - lo[i]), TEXW = 1024;
   const skins = SKINS.map(linear), shirts = SHIRTS;
-  const people = meta.characters.map(ch => {
-    const n = ch.vertices, q = new Uint16Array(bin, ch.offset, n * F * 3);
+  // Fit a shoe to each foot in the eight baked poses. Sharing the pose texture
+  // keeps soles, uppers and their shadows in step without another draw call.
+  const shoe = new THREE.SphereGeometry(1,8,5).toNonIndexed().attributes.position;
+  const part = new THREE.SphereGeometry(1,6,4).toNonIndexed().attributes.position;
+  const handSize = part.count * 7;
+  const handShape=handProfile(part);
+  const people = [];
+  for(const [which,ch] of meta.characters.entries()){
+    // Give the renderer a turn between crowd members during expansion.
+    if(which) await new Promise(resolve=>setTimeout(resolve,0));
+    const cuffs = !/^(OldClassy|Suit)/.test(ch.name);
+    const older=ch.name.startsWith('OldClassy');
+    const source = ch.vertices, n = source + 4*shoe.count + 2*handSize, q = new Uint16Array(bin, ch.offset, source * F * 3);
+    const pigment = new Uint8Array(bin, ch.offset + source * F * 6, source * 4);
+    // At phase zero one arm is forward, the other behind the opposite
+    // knee. Use that separation once and track the same samples thereafter.
+    const palms=[[],[]], forearms=[[],[]], indices=[];
+    for(let i=0;i<source;i+=3){
+      const side=Number(q[i*3]/65535*span[0]+lo[0]>0);
+      const cut=side ? .69 : .61;
+      let remove=false;
+      // The baked eye and brow blocks sink into the cheek during a
+      // turn. Keep their vertices as landmarks for the painted features.
+      if(pigment[4*i]===97 && pigment[4*i+1]===89 && pigment[4*i+2]===85) continue;
+      if(pigment[4*i+3]===1) for(let j=i;j<i+3;j++){
+        const y=q[j*3+1]/65535*span[1]+lo[1], z=q[j*3+2]/65535*span[2]+lo[2];
+        if(y<=.21 || (side ? z<=0 : z>=0)) continue;
+        if(y<cut) { palms[side].push(j); remove=true; }
+        if(y>=cut-.012 && y<cut+.09) forearms[side].push(j);
+      }
+      // Discard the whole triangle if any corner belonged to the old wrist.
+      if(!remove) indices.push(i,i+1,i+2);
+    }
+    for(let i=source;i<n;i++) indices.push(i);
+    for(let side=0;side<2;side++){
+      const vs=palms[side].sort((a,b)=>q[3*a+1]-q[3*b+1]);
+      if(!cuffs) forearms[side]=vs.splice(Math.floor(vs.length*.76));
+      vs.length=Math.ceil(vs.length*.39);
+    }
     const rows = Math.ceil(n * F / TEXW), tex = new Float32Array(TEXW * rows * 4);
-    for (let i = 0; i < n * F; i++) for (let k = 0; k < 3; k++) tex[i * 4 + k] = q[i * 3 + k] / 65535 * span[k] + lo[k];
+    for (let frame=0; frame<F; frame++) {
+      const start = frame*n*4;
+      const feet = [-1,1].map(() => ({x:0, z:0, low:Infinity, count:0}));
+      for (let v=0; v<source; v++) {
+        const i=start+v*4, src=(frame*source+v)*3;
+        for (let k=0; k<3; k++) tex[i+k]=q[src+k]/65535*span[k]+lo[k];
+        // Taper continuously through the collar so face, brows and hair agree.
+        // The older figures stand lower in the source pack. At the
+        // standard collar height their chins were still torso width.
+        const y=tex[i+1], neck=older ? THREE.MathUtils.smoothstep(y,.84,.99)
+          : THREE.MathUtils.smoothstep(y,.98,1.15);
+        tex[i] *= 1-.46*neck;
+        tex[i+2] *= 1-.46*neck;
+        tex[i+1] = y*1.18 - Math.max(0,y-1.08)*.58;
+        if(older) tex[i+1]+=.11*THREE.MathUtils.smoothstep(y,.75,.90)*(1-THREE.MathUtils.smoothstep(y,.93,1.11));
+        const foot=feet[tex[i]<0 ? 0 : 1];
+        foot.low=Math.min(foot.low,tex[i+1]);
+        if (y<.13) { foot.x+=tex[i]; foot.z+=tex[i+2]; foot.count++; }
+      }
+      for (const [side,foot] of feet.entries()) {
+        // A swinging foot may clear the ground by more than the ankle sample.
+        if (!foot.count) {
+          for (let v=0; v<source; v++) {
+            const i=start+v*4;
+            if ((tex[i]<0 ? 0 : 1)!==side || tex[i+1]>foot.low+.09) continue;
+            foot.x+=tex[i]; foot.z+=tex[i+2]; foot.count++;
+          }
+        }
+        // Bridge the open cuffs along the arm's own axis in each pose.
+        const mean=vs=>new THREE.Vector3(...[0,1,2].map(k=>vs.reduce((sum,v)=>sum+tex[start+4*v+k],0)/(vs.length||1)));
+        const hand=mean(palms[side]), elbow=mean(forearms[side]);
+        const axis=elbow.clone().sub(hand), len=axis.length();
+        axis.normalize();
+        const across=new THREE.Vector3(1,0,0).cross(axis).normalize();
+        const normal=axis.clone().cross(across), pt=new THREE.Vector3();
+        // Rounded palm, opposed thumb and four relaxed, tapered fingers.
+        const inward=side ? -1 : 1;
+        const wrist=hand.clone().addScaledVector(axis,.094);
+        const knuckle=start+4*(source+4*shoe.count+side*handSize);
+        for(let v=0;v<handShape.length;v++){
+          const [up,front,inside]=handShape[v];
+          pt.copy(wrist).addScaledVector(axis,up).addScaledVector(across,front)
+            .addScaledVector(normal,inward*inside).toArray(tex,knuckle+4*v);
+        }
+        const reach=Math.max(.06,len-.094);
+        const r=cuffs ? .061 : .042;
+        for(let v=0;v<part.count;v++){
+          pt.copy(wrist).addScaledVector(axis,reach+r*1.44*part.getY(v))
+            .addScaledVector(across,r*part.getX(v)).addScaledVector(normal,r*part.getZ(v))
+            .toArray(tex,knuckle+4*(6*part.count+v));
+        }
+        for (let v=0; v<shoe.count; v++) {
+          const j=start+(source+(side+2)*shoe.count+v)*4;
+          const t=shoe.getY(v), u=(1+t)/2;
+          const radius=(.032+(r-.032)*u+.006*Math.sin(u*Math.PI))/(Math.sqrt(1-t*t)||1);
+          pt.copy(wrist).addScaledVector(axis,reach*(.5+.61*t))
+            .addScaledVector(across,radius*shoe.getX(v)).addScaledVector(normal,radius*.94*shoe.getZ(v));
+          pt.toArray(tex,j);
+          const i=start+(source+side*shoe.count+v)*4;
+          tex[i]=foot.x/foot.count+.084*shoe.getX(v);
+          tex[i+1]=foot.low+.065*Math.max(0,shoe.getY(v)+.72);
+          tex[i+2]=foot.z/foot.count+.035+.152*shoe.getZ(v);
+        }
+      }
+    }
     const posTex = new THREE.DataTexture(tex, TEXW, rows, THREE.RGBAFormat, THREE.FloatType);
     posTex.needsUpdate = true;
-    const cols = new Uint8Array(bin, ch.offset + n * F * 6, n * 4);
+    const cols = pigment;
+    // Register the face in the first pose. The two outer eye/brow corners
+    // define the head's own horizontal axis, including its initial yaw.
+    const mask=new Float32Array(n*3);
+    const eyes=[];
+    for(let i=0;i<source;i++) if(cols[4*i]===97 && cols[4*i+1]===89 && tex[i*4+1]>1.25) eyes.push(i);
+    eyes.sort((a,b)=>tex[4*a]-tex[4*b]);
+    const hair=new THREE.Color();
+    if(eyes.length) {
+      const l=4*eyes[0],r=4*eyes.at(-1),dx=tex[r]-tex[l],dz=tex[r+2]-tex[l+2];
+      const width=Math.hypot(dx,dz)||1;
+      const eyeY=Math.min(...eyes.map(i=>tex[4*i+1]));
+      for(let i=0;i<source;i++) {
+        const x=tex[4*i]-(tex[l]+tex[r])*.5,z=tex[4*i+2]-(tex[l+2]+tex[r+2])*.5;
+        mask.set([(x*dx+z*dz)*1.22/width,(tex[4*i+1]-eyeY)*1.16,(z*dx-x*dz)*1.22/width],i*3);
+      }
+      // Curve the projecting fringe back toward the cheeks. Apply the
+      // same rest-space correction along each pose's own forward axis.
+      const fringe=[];
+      for(let i=0;i<source;i++){
+        const rgb=cols[4*i]*65536+cols[4*i+1]*256+cols[4*i+2];
+        if(!hairPalette.has(rgb) || tex[4*i+1]<1.25)continue;
+        hair.setHex(rgb);
+        const x=mask[3*i], y=mask[3*i+1], z=mask[3*i+2];
+        if(z<.01 || y>.24 || ch.name==='OldClassy_Male')continue;
+        const pull=(z-.01)*(.33+.46*THREE.MathUtils.smoothstep(Math.abs(x),.06,.18));
+        const drop=pull*.38*THREE.MathUtils.smoothstep(y,.05,.16);
+        fringe.push({i,pull:pull/1.22,drop});
+        mask[3*i+2]-=pull;
+        mask[3*i+1]-=drop*1.16;
+      }
+      for(let frame=0;frame<F;frame++){
+        const at=frame*n*4;
+        const x=tex[at+r]-tex[at+l], z=tex[at+r+2]-tex[at+l+2], w=Math.hypot(x,z)||1;
+        for(const {i,pull,drop} of fringe){
+          const j=at+4*i;
+          tex[j]+=pull*z/w;
+          tex[j+1]-=drop;
+          tex[j+2]-=pull*x/w;
+        }
+      }
+    }
+    smoothPoses(tex,n,F);
     const g = new THREE.BufferGeometry();
+    g.setIndex(indices);
     g.setAttribute('position', new THREE.BufferAttribute(tex.slice(0, n * 4).filter((_, i) => i % 4 !== 3), 3));
     const colour = new Float32Array(n * 3), role = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
+    for (let i = source; i < n; i++) {
+      if(i>=source+2*shoe.count) {
+        role[i]=1;
+        const digit=i-source-4*shoe.count;
+        if(digit>=0){
+          const piece=Math.floor((digit%handSize)/part.count);
+          if(piece>=1 && piece<=5){
+            const v=digit%part.count;
+            role[i]=1.25;
+            // Local coordinates travel with the fingers through all poses.
+            mask.set([part.getX(v),part.getY(v),-part.getZ(v)],i*3);
+          }
+        }
+        continue;
+      }
+      const sole = shoe.getY((i-source)%shoe.count)<-.3;
+      colour.set(sole ? [.48,.44,.36] : [.036,.048,.066], i*3);
+    }
+    for (let i = 0; i < source; i++) {
       const c = linear([cols[i * 4] / 255, cols[i * 4 + 1] / 255, cols[i * 4 + 2] / 255]);
       colour.set(c, i * 3); role[i] = cols[i * 4 + 3];
+      const rgb=cols[4*i]*65536+cols[4*i+1]*256+cols[4*i+2];
+      if(!role[i] && tex[4*i+1]>1.17 && hairPalette.has(rgb)) role[i]=-1;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+    g.setAttribute('aFace',new THREE.BufferAttribute(mask,3));
     g.setAttribute('aRole', new THREE.BufferAttribute(role, 1));
-    g.computeVertexNormals();
+
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.2);
     const phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     const skin = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
@@ -59,17 +251,100 @@ export async function loadFigures({scene, bands, cap = 600}) {
     // Both sides: the pack's figures are double-sided, open in places (hair, cuffs, collars); drawn
     // front-only, their backs left holes and the shapes looked torn (the owner: "must have a complete shape").
     const mat = new THREE.MeshToonMaterial({gradientMap: bands || null, vertexColors: true, side: THREE.DoubleSide});
-    // Lit by each pose's own faces (normals from the surface's slope in the fragment shader): the
-    // standing pose's normals shaded the striding limbs as if they still stood straight.
-    mat.defines = {...mat.defines, FLAT_SHADED: ''};
+
     mat.onBeforeCompile = s => {
-      Object.assign(s.uniforms, uniforms);
-      s.vertexShader = head + 'attribute float aRole; attribute vec3 iSkin, iShirt;\n' + s.vertexShader
-        .replace('#include <begin_vertex>', pose)
+      Object.assign(s.uniforms, uniforms, {clothStyle:{value:which%4}, hairInk:{value:hair},
+        parting:{value:which%3===0?-.045:.052}, fillScalp:{value:!ch.name.startsWith('Suit')}});
+      s.vertexShader = head + `vec3 decodePose(float f){
+        return (vec3(floor(f/65536.),mod(floor(f/256.),256.),mod(f,256.))-128.)/127.;
+      }` + 'attribute vec3 aFace; varying vec3 vFace; varying vec3 vCloth; attribute float aRole; attribute vec3 iSkin, iShirt;\n' + s.vertexShader
+        .replace('#include <beginnormal_vertex>', pose+`
+          vec3 a=decodePose(texelFetch(posTex,ivec2(i0 % ${TEXW},i0 / ${TEXW}),0).w);
+          vec3 b=decodePose(texelFetch(posTex,ivec2(i1 % ${TEXW},i1 / ${TEXW}),0).w);
+          vec3 objectNormal=normalize(mix(a,b,ft)+vec3(0.,.00001,0.));`)
+        .replace('#include <begin_vertex>', '')
         .replace('#include <color_vertex>', `#include <color_vertex>
+          vFace=aFace;
+          vCloth=vec3(position.y,aRole,position.x);
           if (aRole > .5 && aRole < 1.5) vColor = iSkin; else if (aRole > 1.5) vColor *= iShirt;`);
+      s.fragmentShader='uniform float clothStyle, parting; uniform bool fillScalp; uniform vec3 hairInk; varying vec3 vFace; varying vec3 vCloth;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        // Fill the gaps between sculpted locks with a close-cropped
+        // underlayer. The hairline descends at the temples and nape.
+        if(fillScalp && vCloth.y>.5 && vCloth.y<1.2 && vFace.y>-.06 && vCloth.x>1.23){
+          float temple=smoothstep(.11,.175,abs(vFace.x));
+          float fringe=.144+.018*cos((vFace.x-parting)*23.)-.066*temple;
+          float line=mix(-.052,fringe,smoothstep(-.225,-.052,vFace.z));
+          float edge=vFace.y-line+.003*sin(vFace.x*170.+vFace.z*90.);
+          float comb=.5+.5*cos(109.*vFace.x+43.*vFace.y+56.*vFace.z);
+          diffuseColor.rgb=mix(diffuseColor.rgb,hairInk*(.51+.20*comb),smoothstep(-.004,.005,edge));
+        }
+        if(vCloth.y<-.5){
+          // Swept locks in head space stay attached through the entire stride.
+          float sweep=vFace.x-parting+.34*vFace.z+.025*sin(12.*vFace.y);
+          float strand=142.*sweep+sin(57.*sweep);
+          float shine=1.-smoothstep(.006,.066,abs(vFace.y-.158+.31*abs(sweep)));
+          float comb=(.5+.5*cos(strand))*(1.-smoothstep(.7,3.,fwidth(strand)));
+          float root=smoothstep(-.12,.23,vFace.y);
+          diffuseColor.rgb*=.53+.36*root+.22*comb+.07*sin(72.*sweep);
+          diffuseColor.rgb+=vec3(.053,.033,.021)*shine*(.32+.68*comb);
+        }
+        if(vCloth.y>1.2 && vCloth.y<1.4){
+          float nail=(1.-smoothstep(.73,1.,length((vFace.xy+vec2(0.,.59))/vec2(.42,.24))))*smoothstep(.22,.42,vFace.z);
+          diffuseColor.rgb*=vec3(1.,.94,.91)*(.91+.09*smoothstep(-.6,.45,vFace.z));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.72,.61),.41*nail);
+        }
+        if (vCloth.y>.5 && vCloth.y<1.2 && vFace.z>-.075 && vFace.y>-.08 && vCloth.x>1.16) {
+          vec2 uv=vec2(abs(vFace.x),vFace.y);
+          float aa=clamp(fwidth(vFace.y),.001,.009);
+          float cheek=1.-smoothstep(.0,.055,length((uv-vec2(.091,-.012))*vec2(.85,1.3)));
+          float nose=1.-smoothstep(.003,.018,length((uv-vec2(.0,-.018))*vec2(.8,1.5)));
+          diffuseColor.rgb*=mix(vec3(1.),vec3(1.,.52,.45),cheek*.65+nose*.77);
+          vec2 eye=uv-vec2(.071,.037);
+          vec3 ink=vec3(.038,.021,.016);
+          float iris=length(eye*vec2(1.,.81));
+          float lid=abs(eye.y-.019+17.*eye.x*eye.x);
+          float lash=(1.-smoothstep(.002,.005+aa,lid))*(1.-smoothstep(.014,.023,abs(eye.x)));
+          float glint=1.-smoothstep(.002,.005+aa,length(eye-vec2(-.005*sign(vFace.x),.008)));
+          vec3 pupil=ink+vec3(.12,.052,.018)*smoothstep(.001,.014,-eye.y);
+          diffuseColor.rgb=mix(diffuseColor.rgb,pupil+glint*.88,1.-smoothstep(.015-aa,.015+aa,iris));
+          diffuseColor.rgb=mix(diffuseColor.rgb,ink,lash);
+          float brow=abs(eye.y-.05+7.*eye.x*eye.x-.09*eye.x);
+          float width=.006+.001*cos(clothStyle*3.);
+          float stroke=(1.-smoothstep(width-aa,width+aa,brow))*(1.-smoothstep(.017,.036,abs(eye.x+.002)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,mix(ink,hairInk,.45),stroke);
+          float smile=abs(uv.y+.056-(5.+clothStyle)*uv.x*uv.x);
+          float lip=(1.-smoothstep(.002,.005+aa,smile))*(1.-smoothstep(.027,.043,uv.x));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.048,.034),lip);
+        }
+        if(vCloth.y>1.5) {
+          float x=vCloth.z+.025,y=vCloth.x;
+          vec3 flax=vec3(.86,.76,.58), ink=vec3(.025,.046,.069);
+          float seam=1.-smoothstep(.003,.009,abs(x));
+          float button=1.-smoothstep(.008,.013,length(vec2(x,mod(y,.092)-.046)));
+          if(clothStyle<.5) {
+            // Open overshirt and a small stitched pocket.
+            float edge=abs(x)-.049-.11*max(0.,y-1.);
+            diffuseColor.rgb=mix(flax,diffuseColor.rgb,smoothstep(-.003,.003,edge));
+            diffuseColor.rgb=mix(diffuseColor.rgb,ink,1.-smoothstep(.002,.009,abs(edge)));
+            if(abs(x-.118)<.038 && abs(y-1.025)<.041)
+              diffuseColor.rgb=mix(diffuseColor.rgb,flax,y>1.05?.8:.2);
+          } else if(clothStyle<1.5) {
+            float stripe=smoothstep(.14,.28,fract(y*13.))*step(.84,y)*step(y,1.14);
+            diffuseColor.rgb=mix(diffuseColor.rgb,flax,stripe*.76);
+            if(y>1.14) diffuseColor.rgb*=.54;
+          } else if(clothStyle<2.5) {
+            diffuseColor.rgb*=mix(.68,1.15,smoothstep(.84,1.18,y));
+            diffuseColor.rgb=mix(diffuseColor.rgb,ink,seam);
+            diffuseColor.rgb=mix(diffuseColor.rgb,flax,button);
+            if(abs(x+.11)<.048 && abs(y-1.054)<.01) diffuseColor.rgb=flax;
+          } else {
+            float strap=1.-smoothstep(.016,.022,abs(x-(y-1.)*.7));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.105,.05),strap);
+            if(abs(y-.97)<.018 && strap>.5) diffuseColor.rgb=flax;
+          }
+        }`);
     };
-    mat.customProgramCacheKey = () => 'people-figures-v3';
+    mat.customProgramCacheKey = () => 'people-figures-v5';
     // The shadow drawn in the same pose (the depth pass has its own shader).
     const depth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide});
     depth.onBeforeCompile = s => { Object.assign(s.uniforms, uniforms); s.vertexShader = head + s.vertexShader.replace('#include <begin_vertex>', pose); };
@@ -78,8 +353,8 @@ export async function loadFigures({scene, bands, cap = 600}) {
     mesh.customDepthMaterial = depth;
     mesh.name = `People ${ch.name}`; mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true;
     scene.add(mesh);
-    return {mesh, phase, skin, shirt, n: 0};
-  });
+    people.push({mesh, phase, skin, shirt, n: 0});
+  }
   return {
     count: people.length,
     meshes: people.map(p => p.mesh),

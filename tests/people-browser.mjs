@@ -43,12 +43,18 @@ try {
   const boats = await page.evaluate(() => { const m = window.__mufu, w = m.city.world, b = w.boats;
     m.setClock(8, { sky: "clear", season: "summer" }); m.step(3, .1); const early = b.stats.boats;
     m.setClock(12, { sky: "clear", season: "summer" }); m.step(3, .1); const noon = b.stats.boats, out = b.stats.out;
+    // The whole fleet moves, but the street camera draws only the
+    // boats within 1.1 km. Check both populations independently.
+    const c = m.camera.position;
+    const expected = b.fleet.filter(q => c.y >= 100 || Math.hypot(q.x-c.x,q.z-c.z) <= 1100).length;
+    const simulated = b.fleet.length;
     const wet = () => b.fleet.filter((q) => w.grid.water(q.x, q.z) != null).length;
     const first = wet(); m.step(3000, .1);
     const shore = b.fleet.filter((q) => [0, 1, 2, 3, 4, 5, 6, 7].some((k) => w.grid.water(q.x + Math.cos(k * .785) * 2, q.z + Math.sin(k * .785) * 2) == null)).length;
-    return { early, noon, out, first, later: wet(), shore, n: b.fleet.length }; });
-  check("boats", boats.early === 0 && boats.noon === boats.out && boats.out > 40 && boats.first === boats.n && boats.later === boats.n && boats.shore <= boats.n * .1,
-    `8:00 ${boats.early} out; noon ${boats.noon} of ${boats.out}; on water ${boats.first} then ${boats.later} after 5 minutes; ${boats.shore} within 2 m of the shore`);
+    return { early, noon, out, expected, simulated, first, later: wet(), shore, n: b.fleet.length }; });
+  check("boats", boats.early === 0 && boats.noon === boats.expected && boats.noon > 40 && boats.simulated === boats.out &&
+    boats.first === boats.simulated && boats.n === boats.simulated && boats.later === boats.n && boats.shore <= boats.n * .1,
+    `8:00 ${boats.early} out; noon ${boats.noon} of ${boats.expected} in range, ${boats.simulated} of ${boats.out} simulated; on water ${boats.first} then ${boats.later} after 5 minutes; ${boats.shore} within 2 m of the shore`);
   // Cost: walkers and boats are worked out each frame; at the lake at 16:30, the median update.
   const cost = await page.evaluate(() => { const m = window.__mufu, w = m.city.world, ms = [];
     m.setClock(16.5, { sky: "clear", season: "summer" }); const x = 455, z = -3640; w.placeAt({ feet: [x, w.ground(x, z) ?? 8, z], look: [x, 8, z - 10] }); m.step(2, .1);

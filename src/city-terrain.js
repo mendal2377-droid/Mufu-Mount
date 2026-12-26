@@ -49,7 +49,7 @@ export const WAYS={
 
 // Spatial water queries also shape floodplains, not just decide where to plant.
 // The map supplies anchors/centerlines; every elevation is an artistic choice.
-export function createCityTerrain(places,riverLines,lakes,rings){
+export function createCityTerrain(places,riverLines,lakes,rings,baked){
   const hills=cityHills(places);
   const config={mufu:[138,285,115,-.18],zijin:[240,385,280,.45],niushou:[165,235,165,-.5],
     qixia:[150,255,165,.3],tangshan:[118,420,230,-.3],yuejiang:[36,105,80,0]};
@@ -203,54 +203,60 @@ export function createCityTerrain(places,riverLines,lakes,rings){
   const ringBounds=rings.map(r=>({ring:r,xmin:Math.min(...r.map(p=>p[0])),xmax:Math.max(...r.map(p=>p[0])),
     zmin:Math.min(...r.map(p=>p[2])),zmax:Math.max(...r.map(p=>p[2]))}));
   const contains=(x,z)=>ringBounds.some(b=>x>=b.xmin&&x<=b.xmax&&z>=b.zmin&&z<=b.zmax&&inRing(x,z,b.ring));
-  const tileSize=64,border=new Set();
-  rings.forEach(r=>{for(let i=1;i<r.length;i++){
-    const a=r[i-1],b=r[i],n=Math.ceil(Math.hypot(b[0]-a[0],b[2]-a[2])/16);
-    for(let j=0;j<=n;j++)border.add(`${Math.floor(THREE.MathUtils.lerp(a[0],b[0],j/(n||1))/tileSize)},${Math.floor(THREE.MathUtils.lerp(a[2],b[2],j/(n||1))/tileSize)}`);
-  }});
-  const positions=[],colors=[],indices=[],uv=[],cache=new Map();
-  const palette=[new THREE.Color('#8fbd5c'),new THREE.Color('#3f8c68'),new THREE.Color('#79ac5a'),new THREE.Color('#d2c58c'),new THREE.Color('#8c9d7c')];
-  function vertex(x,z){
-    const key=`${x},${z}`;if(cache.has(key))return cache.get(key);
-    const y=ground(x,z),s=slope(x,z),f=noise(x/85,z/85),d=shore(x,z);
-    const shade=palette[0].clone().lerp(palette[1],smooth(15,120,y)*.65).lerp(palette[2],f*.35);
-    if(s>.55)shade.lerp(palette[4],smooth(.55,1.1,s)*.5);
-    if(d<12)shade.lerp(palette[3],.65);
-    const n=positions.length/3;positions.push(x,y,z);colors.push(...shade.toArray());uv.push(x*.035,z*.035);cache.set(key,n);return n;
-  }
-  const xmin=Math.floor(bounds.min.x/tileSize),xmax=Math.ceil(bounds.max.x/tileSize),zmin=Math.floor(bounds.min.z/tileSize),zmax=Math.ceil(bounds.max.z/tileSize);
-  const tileRecords=new Map();
-  for(let tx=xmin;tx<xmax;tx++)for(let tz=zmin;tz<zmax;tz++){
-    const x=tx*tileSize,z=tz*tileSize,cx=x+32,cz=z+32,edge=border.has(`${tx},${tz}`);
-    if(!edge&&!contains(cx,cz))continue;
-    const close=places.some(p=>Math.hypot(cx-p.position[0],cz-p.position[2])<155);
-    const mountain=ridges.some(h=>Math.hypot((cx-h.x)/h.rx,(cz-h.z)/h.rz)<1.8);
-    const bank=Math.abs(shore(cx,cz))<64;
-    tileRecords.set(`${tx},${tz}`,{tx,tz,x,z,edge,divisions:edge||close||bank?8:mountain?4:1});
-  }
-  // Split coarse boundary edges to match their finer neighbour. These shared
-  // vertices eliminate cracks between the city grid and detailed hill tiles.
-  for(const {tx,tz,x,z,edge,divisions} of tileRecords.values()){
-    const step=tileSize/divisions;
-    for(let i=0;i<divisions;i++)for(let j=0;j<divisions;j++){
-      const ax=x+i*step,az=z+j*step;
-      if(edge&&!contains(ax+step*.5,az+step*.5))continue;
-      const a=vertex(ax,az),b=vertex(ax+step,az),c=vertex(ax,az+step),d=vertex(ax+step,az+step);
-      const outline=[],sides=[[[ax,az],[ax,az+step],i===0?`${tx-1},${tz}`:null],
-        [[ax,az+step],[ax+step,az+step],j===divisions-1?`${tx},${tz+1}`:null],
-        [[ax+step,az+step],[ax+step,az],i===divisions-1?`${tx+1},${tz}`:null],
-        [[ax+step,az],[ax,az],j===0?`${tx},${tz-1}`:null]];
-      for(const [from,to,key] of sides){
-        const subdivisions=Math.max(1,(tileRecords.get(key)?.divisions||divisions)/divisions);
-        for(let n=0;n<subdivisions;n++)outline.push(vertex(THREE.MathUtils.lerp(from[0],to[0],n/subdivisions),THREE.MathUtils.lerp(from[1],to[1],n/subdivisions)));
-      }
-      if(outline.length===4)indices.push(a,c,b,b,c,d);
-      else{const centre=vertex(ax+step*.5,az+step*.5);for(let k=0;k<outline.length;k++)indices.push(centre,outline[k],outline[(k+1)%outline.length]);}
+  // The illustrated relief never changes with the season. Production can
+  // reuse its exact mesh and still sample the same triangles underfoot.
+  function buildMesh(){
+    const tileSize=64,border=new Set();
+    rings.forEach(r=>{for(let i=1;i<r.length;i++){
+      const a=r[i-1],b=r[i],n=Math.ceil(Math.hypot(b[0]-a[0],b[2]-a[2])/16);
+      for(let j=0;j<=n;j++)border.add(`${Math.floor(THREE.MathUtils.lerp(a[0],b[0],j/(n||1))/tileSize)},${Math.floor(THREE.MathUtils.lerp(a[2],b[2],j/(n||1))/tileSize)}`);
+    }});
+    const positions=[],colors=[],indices=[],uv=[],cache=new Map();
+    const palette=[new THREE.Color('#8fbd5c'),new THREE.Color('#3f8c68'),new THREE.Color('#79ac5a'),new THREE.Color('#d2c58c'),new THREE.Color('#8c9d7c')];
+    function vertex(x,z){
+      const key=`${x},${z}`;if(cache.has(key))return cache.get(key);
+      const y=ground(x,z),s=slope(x,z),f=noise(x/85,z/85),d=shore(x,z);
+      const shade=palette[0].clone().lerp(palette[1],smooth(15,120,y)*.65).lerp(palette[2],f*.35);
+      if(s>.55)shade.lerp(palette[4],smooth(.55,1.1,s)*.5);
+      if(d<12)shade.lerp(palette[3],.65);
+      const n=positions.length/3;positions.push(x,y,z);colors.push(...shade.toArray());uv.push(x*.035,z*.035);cache.set(key,n);return n;
     }
+    const xmin=Math.floor(bounds.min.x/tileSize),xmax=Math.ceil(bounds.max.x/tileSize),zmin=Math.floor(bounds.min.z/tileSize),zmax=Math.ceil(bounds.max.z/tileSize);
+    const tileRecords=new Map();
+    for(let tx=xmin;tx<xmax;tx++)for(let tz=zmin;tz<zmax;tz++){
+      const x=tx*tileSize,z=tz*tileSize,cx=x+32,cz=z+32,edge=border.has(`${tx},${tz}`);
+      if(!edge&&!contains(cx,cz))continue;
+      const close=places.some(p=>Math.hypot(cx-p.position[0],cz-p.position[2])<155);
+      const mountain=ridges.some(h=>Math.hypot((cx-h.x)/h.rx,(cz-h.z)/h.rz)<1.8);
+      const bank=Math.abs(shore(cx,cz))<64;
+      tileRecords.set(`${tx},${tz}`,{tx,tz,x,z,edge,divisions:edge||close||bank?8:mountain?4:1});
+    }
+    // Split coarse boundary edges to match their finer neighbour. These shared
+    // vertices eliminate cracks between the city grid and detailed hill tiles.
+    for(const {tx,tz,x,z,edge,divisions} of tileRecords.values()){
+      const step=tileSize/divisions;
+      for(let i=0;i<divisions;i++)for(let j=0;j<divisions;j++){
+        const ax=x+i*step,az=z+j*step;
+        if(edge&&!contains(ax+step*.5,az+step*.5))continue;
+        const a=vertex(ax,az),b=vertex(ax+step,az),c=vertex(ax,az+step),d=vertex(ax+step,az+step);
+        const outline=[],sides=[[[ax,az],[ax,az+step],i===0?`${tx-1},${tz}`:null],
+          [[ax,az+step],[ax+step,az+step],j===divisions-1?`${tx},${tz+1}`:null],
+          [[ax+step,az+step],[ax+step,az],i===divisions-1?`${tx+1},${tz}`:null],
+          [[ax+step,az],[ax,az],j===0?`${tx},${tz-1}`:null]];
+        for(const [from,to,key] of sides){
+          const subdivisions=Math.max(1,(tileRecords.get(key)?.divisions||divisions)/divisions);
+          for(let n=0;n<subdivisions;n++)outline.push(vertex(THREE.MathUtils.lerp(from[0],to[0],n/subdivisions),THREE.MathUtils.lerp(from[1],to[1],n/subdivisions)));
+        }
+        if(outline.length===4)indices.push(a,c,b,b,c,d);
+        else{const centre=vertex(ax+step*.5,az+step*.5);for(let k=0;k<outline.length;k++)indices.push(centre,outline[k],outline[(k+1)%outline.length]);}
+      }
+    }
+    const tiles=tileRecords.size;
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();
+    return {geometry,tiles};
   }
-  const tiles=tileRecords.size;
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.setIndex(indices);geometry.computeVertexNormals();
+  const {geometry,tiles}=baked || buildMesh();
   // Analytic ground and mesh interpolation must agree for walking/planting.
   // Sampling the rendered grid prevents trees floating at coarse terrain joins.
   const samples=new Map(),surfacePositions=geometry.attributes.position.array,surfaceIndices=geometry.index.array;
@@ -272,5 +278,5 @@ export function createCityTerrain(places,riverLines,lakes,rings){
     }return ground(x,z);
   }
   return {hills,ridges,ground:surface,analytic:ground,ways:ways.map(w=>({...w})),relief,shore,wet:(x,z)=>shore(x,z)<.8,slope,contains,bounds,geometry,
-    stats:{terrainTriangles:indices.length/3,terrainVertices:positions.length/3,tiles,singleSurface:true}};
+    stats:{terrainTriangles:geometry.index.count/3,terrainVertices:geometry.attributes.position.count,tiles,singleSurface:true}};
 }

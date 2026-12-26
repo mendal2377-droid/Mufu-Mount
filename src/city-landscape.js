@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {randomSeed} from './forest-geometry.js';
-import {distanceToLine} from './city-geography.js';
+import {distanceToLine,routeClearance} from './city-geography.js';
 import {paintedCrown,canopyInterior} from './city-art.js';
 
 // Bounded instancing keeps a whole illustrated city affordable. Close trees
 // have branches and layered crowns; aerial woodland uses smaller prototypes.
-export function createCityLandscape({terrain,places,routes,riverLines,materials,planting,shared,scene}){
+export function createCityLandscape({terrain,places,routes,blocked=routeClearance(routes),riverLines,materials,planting,shared,scene}){
   const random=randomSeed(83419),{ground,wet,contains,shore}=terrain;
   const matrix=new THREE.Matrix4(),quat=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0);
   const groups=[],trees=[],grass=[],flowers=[],rocks=[];
-  const blocked=(x,z,margin=8)=>routes.some(r=>distanceToLine(x,z,r.points)<margin);
   const occupied=(x,z)=>places.some(p=>!['mount','lake'].includes(p.kind)&&Math.hypot(x-p.position[0],z-p.position[2])<32);
   const entranceClear=(x,z)=>places.some(p=>p.spawn&&p.look&&distanceToLine(x,z,[p.spawn,p.look])<12);
   // `force` is for composed views (an avenue of statues, a boardwalk through maples): the

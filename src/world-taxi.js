@@ -35,7 +35,7 @@ export async function createWorldTaxi({world, nav, toast = () => {}, storage = n
   // The roof sign: white, "TAXI" in blue (2014: ordinary taxis' signs white with blue lettering).
   const sign = (() => {
     const c = document.createElement('canvas'); c.width = 128; c.height = 40;
-    const x = c.getContext('2d'); x.fillStyle = '#f7f5ee'; x.fillRect(0, 0, 128, 40);
+    const x = c.getContext('2d', {willReadFrequently: true}); x.fillStyle = '#f7f5ee'; x.fillRect(0, 0, 128, 40);
     x.fillStyle = '#1f4fa8'; x.font = '700 26px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('TAXI 出租', 64, 21);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({map: tex, fog: true});
@@ -43,7 +43,9 @@ export async function createWorldTaxi({world, nav, toast = () => {}, storage = n
   const roof = m.paint.boundingBox || (m.paint.computeBoundingBox(), m.paint.boundingBox);
   function makeTaxi() {
     const gr = new THREE.Group();
-    gr.add(new THREE.Mesh(m.paint, paint), new THREE.Mesh(m.trim, trim), new THREE.Mesh(m.plates, plate));
+    // Match the traffic trim shader. The first turn toward the rank used to
+    // compile a separate vertex-colour program in the middle of the frame.
+    gr.add(new THREE.Mesh(m.paint, paint), new THREE.InstancedMesh(m.trim, trim, 1), new THREE.Mesh(m.plates, plate));
     const s = new THREE.Mesh(new THREE.BoxGeometry(.62, .22, .26), [sign, sign, toon(0xf7f5ee), toon(0xf7f5ee), sign, sign]);
     s.position.set(0, roof.max.y + .1, (roof.max.z + roof.min.z) / 2 - .2);
     gr.add(s);

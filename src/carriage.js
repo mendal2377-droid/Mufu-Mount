@@ -64,14 +64,48 @@ export function createCarriage(scene) {
     ...[-1, 1].flatMap(s => [
       [.08, .8, 19, s * W, FLOOR + .4, 0, 0xdfe2dc],                               // wall under the windows
       [.08, .55, 19, s * W, CEIL - .27, 0, 0xdfe2dc],                              // wall over them
-      [.5, .12, 17, s * (W - .27), FLOOR + .45, 0, 0xb9c2c4],                      // stainless bench
-      [.08, .5, 17, s * (W - .04), FLOOR + .7, 0, 0xb9c2c4],                       // its back
+      [.035,.06,19,s*1.38,1.15,0,0x414d56],
+      [.055,.08,19,s*1.34,2.77,0,0x657077],
+      [.04,.04,19,s*.62,3.04,0,0x929da2],
+      [.08,.015,19,s*.37,3.291,0,0x869094],
     ]),
     [2.9, 2.2, .1, 0, FLOOR + 1.1, -HALF, 0xdfe2dc], [2.9, 2.2, .1, 0, FLOOR + 1.1, HALF, 0xdfe2dc],   // end walls
   ];
-  // Window pillars every 2.4 m, and grab poles down the aisle.
-  for (let z = -HALF + 1.2; z < HALF; z += 2.4) for (const s of [-1, 1]) body.push([.1, .85, .18, s * W, FLOOR + 1.22, z, 0xdfe2dc]);
-  for (let z = -7.5; z <= 7.5; z += 3) for (const s of [-1, 1]) body.push([.05, 2.2, .05, s * .62, FLOOR + 1.1, z, 0xd8dcdc]);
+  // Four pairs of doors break up the benches. Keep every fitting in the same
+  // baked mesh so the small details cost no extra draw calls during a ride.
+  for (const s of [-1,1]) {
+    for (const z of [-7.2,-2.4,2.4,7.2]) {
+      body.push([.32,.01,1.54,s*1.27,1.106,z,0xe9b24c]);
+      for (const d of [-1,1]) {
+        const panel=z+d*.38;
+        body.push([.08,2.06,.75,s*1.36,2.13,panel,0xc0caca],
+          [.03,.8,.54,s*1.31,2.34,panel,0x303d48],
+          [.012,.72,.46,s*1.29,2.34,panel,0x49606b],
+          [.015,.048,.73,s*1.31,1.78,panel,0xe9b24c],
+          [.04,2.09,.035,s*1.30,2.15,z+d*.76,0x344953]);
+      }
+      body.push([.04,2.06,.023,s*1.3,2.13,z,0x303d48]);
+    }
+    for (const z of [-4.8,0,4.8]) {
+      body.push([.4,.32,3,s*1.22,1.27,z,0x55666b],
+        [.07,.06,3.2,s*1.41,1.98,z,0x30414d],
+        [.07,.06,3.2,s*1.41,2.71,z,0x30414d],
+        [.07,.75,.05,s*1.41,2.34,z,0x526977]);
+      for (let i=-3;i<3;i++) {
+        const seat=z+(i+.5)*.52;
+        body.push([.5,.105,.505,s*1.17,1.54,seat,0x6daaa9],
+          [.09,.38,.505,s*1.36,1.76,seat,0x528b92]);
+        // Short straps with a contrasting grip at eye level.
+        body.push([.028,.24,.045,s*.62,2.92,seat,0x52636c],
+          [.035,.035,.16,s*.62,2.78,seat,0xe6a13a]);
+      }
+      for(const d of [-1,1]) body.push([.04,2.2,.04,s*.8,2.2,z+d*1.56,0x829497],
+        [.55,.045,.045,s*1.06,2,z+d*1.56,0x829497]);
+    }
+    body.push([1.13,1.75,.06,0,1.98,s*9.39,0x54636b],
+      [.96,1.66,.07,0,1.95,s*9.34,0xbbc8c8],
+      [.78,.74,.08,0,2.29,s*9.29,0x364755]);
+  }
   group.add(new THREE.Mesh(shaded(body), basic({vertexColors: true})));
   const strip = new THREE.Mesh(new THREE.BoxGeometry(.5, .04, 17).translate(0, CEIL - .02, 0), basic({color: 0xfffbea}));
   // The line's colour runs along the car above the windows.

@@ -13,6 +13,14 @@ export function uploadFirst(attr, n) {
   attr.needsUpdate = true;
 }
 
+// Three still sorts empty batches and binds their materials. Only use
+// this for leaf meshes whose visibility depends solely on their count.
+export function showInstances(mesh, n) {
+  mesh.count = n;
+  mesh.visible = n > 0;
+  if (mesh.visible) uploadInstances(mesh);
+}
+
 /** An instanced mesh's matrices and colours, its first n (default: its count). */
 export function uploadInstances(mesh, n = mesh.count) {
   uploadFirst(mesh.instanceMatrix, n);

@@ -162,16 +162,26 @@ export function createAlbumStore() {
     ready,
     async put(card) {
       await ready;
-      if (!db) { memory.set(card.id, card); return; }
-      await tx(db, 'readwrite', (s) => s.put(card));
-      // Snapshots: the newest SNAP_CAP kept.
-      const snaps = (await this.list()).filter((c) => c.snap).sort((a, b) => b.taken - a.taken);
-      for (const old of snaps.slice(SNAP_CAP)) await tx(db, 'readwrite', (s) => s.delete(old.id));
+      let persisted = false;
+      if (db) {
+        try {
+          await tx(db, 'readwrite', s => s.put(card));
+          persisted = true;
+        } catch { /* Quota and private browsing may block writes after open. */ }
+      }
+      if (persisted) memory.delete(card.id);
+      else memory.set(card.id, card);
+      const snaps = (await this.list()).filter(c => c.snap).sort((a,b) => b.taken - a.taken);
+      for (const old of snaps.slice(SNAP_CAP)) {
+        memory.delete(old.id);
+        if (db) await tx(db, 'readwrite', s => s.delete(old.id)).catch(() => {});
+      }
+      return persisted;
     },
     async list() {
       await ready;
-      if (!db) return [...memory.values()];
-      return tx(db, 'readonly', (s) => s.getAll());
+      const saved = db ? await tx(db, 'readonly', s => s.getAll()).catch(() => []) : [];
+      return [...saved.filter(c => !memory.has(c.id)), ...memory.values()];
     },
     async clear() { await ready; memory.clear(); if (db) await tx(db, 'readwrite', (s) => s.clear()); },
   };

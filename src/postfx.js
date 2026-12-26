@@ -101,6 +101,33 @@ const AtmosphereShader = {
   }`,
 };
 
+// Street views have neither tilt nor chromatic offsets. They can grade the
+// output pixel directly after Three's tone mapping and transfer function.
+const gradeFunctions = `
+  uniform float uTime, uVignette, uGrain, uAberration, uSaturation, uContrast, uLetterbox, uFade, uTilt;
+  uniform vec3 uLift, uGain;
+  uniform vec2 uTexel;
+  vec3 finishGrade(vec3 col, vec2 vUv, float r2) {
+    col = clamp(col + uLift * (1.0 - col), 0.0, 4.0) * uGain;
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(luma), col, uSaturation);
+    col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 4.0);
+
+    col *= 1.0 - uVignette * smoothstep(0.12, 0.78, r2) * 0.62;
+
+    float grain = fract(sin(dot(vUv * vec2(1920.0, 1080.0) + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    col += grain * uGrain * 0.032 * (1.0 - 0.6 * smoothstep(0.35, 0.9, luma));
+
+    if (uLetterbox > 0.001) {
+      float bar = uLetterbox * 0.115;
+      col *= smoothstep(bar - 0.004, bar, vUv.y) * smoothstep(bar - 0.004, bar, 1.0 - vUv.y);
+    }
+    col *= 1.0 - uFade;
+
+    return col;
+  }
+`;
+
 // Everything that belongs in display space: grade, halation, vignette,
 // chromatic aberration at the very edge, grain, and the photo-mode letterbox.
 const GradeShader = {
@@ -122,9 +149,7 @@ const GradeShader = {
   vertexShader: fullscreenVertex,
   fragmentShader: `
   uniform sampler2D tDiffuse;
-  uniform float uTime, uVignette, uGrain, uAberration, uSaturation, uContrast, uLetterbox, uFade, uTilt;
-  uniform vec3 uLift, uGain;
-  uniform vec2 uTexel;
+${gradeFunctions}
   varying vec2 vUv;
 
   void main(){
@@ -152,22 +177,7 @@ const GradeShader = {
       }
     }
 
-    col = clamp(col + uLift * (1.0 - col), 0.0, 4.0) * uGain;
-    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, uSaturation);
-    col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 4.0);
-
-    col *= 1.0 - uVignette * smoothstep(0.12, 0.78, r2) * 0.62;
-
-    float grain = fract(sin(dot(vUv * vec2(1920.0, 1080.0) + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-    col += grain * uGrain * 0.032 * (1.0 - 0.6 * smoothstep(0.35, 0.9, luma));
-
-    if (uLetterbox > 0.001) {
-      float bar = uLetterbox * 0.115;
-      col *= smoothstep(bar - 0.004, bar, vUv.y) * smoothstep(bar - 0.004, bar, 1.0 - vUv.y);
-    }
-    col *= 1.0 - uFade;
-
+    col = finishGrade(col, vUv, r2);
     gl_FragColor = vec4(col, 1.0);
   }`,
 };
@@ -191,6 +201,9 @@ export function createPostFX(renderer, scene, camera, tierName = "cinematic") {
   // attached to the pass's own render target is a framebuffer feedback loop,
   // so only one of the two buffers carries it.
   composer.renderTarget2.depthTexture = null;
+  // Removing the texture alone lets three allocate a depth renderbuffer
+  // instead. Only the pinned scene target needs depth for geometry.
+  composer.renderTarget2.depthBuffer = false;
 
   const renderPass = new RenderPass(scene, camera);
   const atmosphere = new ShaderPass(AtmosphereShader);
@@ -198,9 +211,25 @@ export function createPostFX(renderer, scene, camera, tierName = "cinematic") {
   // A high threshold: only the sun, the water glitter and the lit frames
   // should bloom. Lower than this and a sunlit tree canopy turns to soup.
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.45, 0.55, 1.15);
+  for (const buffer of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical])
+    buffer.depthBuffer = false;
   const output = new OutputPass();
   const grade = new ShaderPass(GradeShader);
   const antialias = new FXAAPass();
+  const inlineGrade = {value:false};
+  for (const [name,u] of Object.entries(grade.uniforms)) {
+    if(name!=='tDiffuse') output.uniforms[name]=u;
+  }
+  output.uniforms.inlineGrade=inlineGrade;
+  output.material.fragmentShader=output.material.fragmentShader
+    .replace('void main()', gradeFunctions+'\nuniform bool inlineGrade;\nvoid main()')
+    .replace(/}\s*$/, `
+      if(inlineGrade){
+        vec2 centre=vUv-.5;
+        gl_FragColor.rgb=finishGrade(gl_FragColor.rgb,vUv,dot(centre,centre));
+      }
+    }`);
+
 
   composer.addPass(renderPass);
   composer.addPass(atmosphere);
@@ -227,13 +256,19 @@ export function createPostFX(renderer, scene, camera, tierName = "cinematic") {
       api.resize();
       return tier;
     },
+    setStreet(street) {
+      if (!!api.street===street) return;
+      api.street=street;
+      api.resize();
+    },
     setScene(nextScene) { renderPass.scene = nextScene; },
     resize() {
-      composer.setSize(innerWidth, innerHeight);
+      const scale=api.street ? .70 : 1;
+      composer.setSize(Math.round(innerWidth*scale), Math.round(innerHeight*scale));
       renderer.getDrawingBufferSize(size);
       atmosphere.uniforms.uAspect.value = innerWidth / innerHeight;
-      atmosphere.uniforms.uTexel.value.set(1 / size.x, 1 / size.y);
-      grade.uniforms.uTexel.value.set(1 / size.x, 1 / size.y);
+      atmosphere.uniforms.uTexel.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
+      grade.uniforms.uTexel.value.set(1 / composer.renderTarget1.width, 1 / composer.renderTarget1.height);
     },
     render() {
       // RenderPass draws into the composer's *read* buffer and does not swap,
@@ -242,7 +277,12 @@ export function createPostFX(renderer, scene, camera, tierName = "cinematic") {
       // alternating when the number of enabled passes is odd.
       composer.readBuffer = composer.renderTarget1;
       composer.writeBuffer = composer.renderTarget2;
-      composer.render();
+      const enabled=grade.enabled;
+      inlineGrade.value=!!api.street && enabled && grade.uniforms.uTilt.value===0 &&
+        grade.uniforms.uAberration.value===0;
+      if(inlineGrade.value) grade.enabled=false;
+      try { composer.render(); }
+      finally { grade.enabled=enabled; }
     },
   };
 

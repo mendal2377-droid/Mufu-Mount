@@ -39,3 +39,28 @@ test('Postcard clock: 12-hour, am and pm', () => {
   assert.equal(clockText(12), '12:00 pm');
   assert.equal(clockText(18.8), '6:48 pm');
 });
+
+test('A session-only picture stays available without promising a durable save', async () => {
+  const {createAlbumStore} = await import('../src/postcards.js');
+  const album = createAlbumStore();
+  const card = {id:'test', image:new Blob(['picture'])};
+  assert.equal(await album.put(card), false);
+  assert.deepEqual(await album.list(), [card]);
+  await album.clear();
+  assert.deepEqual(await album.list(), []);
+});
+
+test('A failed write after opening the database retains the new picture for download', async t => {
+  const {createAlbumStore} = await import('../src/postcards.js');
+  const old = globalThis.indexedDB;
+  t.after(() => { if (old) globalThis.indexedDB = old; else delete globalThis.indexedDB; });
+  globalThis.indexedDB = {open() {
+    const req = {result:{transaction(){ throw new Error('Quota exceeded'); }}};
+    queueMicrotask(() => req.onsuccess());
+    return req;
+  }};
+  const album = createAlbumStore();
+  assert.equal(await album.put({id:'gate', taken:1}),false);
+  assert.equal(await album.put({id:'gate', taken:2}),false);
+  assert.deepEqual(await album.list(),[{id:'gate',taken:2}]);
+});

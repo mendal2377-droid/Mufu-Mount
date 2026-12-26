@@ -4,4 +4,7 @@ test-results
 *.log
 public/world/route_surfaces.json
 public/sunset.png
-tools
+tools/*
+!tools/build-city.mjs
+!tools/build-landings.mjs
+!tools/build-relief.mjs

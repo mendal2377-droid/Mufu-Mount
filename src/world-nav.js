@@ -111,12 +111,18 @@ export async function createWorldNav({world, toast = () => {}}) {
   mini.id = 'minimap'; mini.width = mini.height = MINI * dpr; mini.title = 'Map · N'; mini.setAttribute('aria-label', 'Map (N)');
   mini.hidden = true;
   document.body.append(mini);
-  const mc = mini.getContext('2d');
-  // Water under the minimap: the world's water grid sampled round the traveller every half second.
+  // Resolve the rotated paths here. Sending the changing path list to
+  // the compositor can stall the 3D scene during the first turn.
+  const surface = document.createElement('canvas');
+  surface.width = surface.height = mini.width;
+  const mc = surface.getContext('2d', {willReadFrequently: true});
+  const display = mini.getContext('2d');
+  // Water and walkable land are static. Keep the samples in world space
+  // until the visible circle approaches the edge of their coverage.
   const WATER_R = 260, WATER_CELL = 6, wn = Math.ceil(WATER_R * 2 / WATER_CELL);
   const water = document.createElement('canvas'); water.width = water.height = wn;
-  const wc = water.getContext('2d'), wimg = wc.createImageData(wn, wn);
-  let waterAt = {x: Infinity, z: Infinity}, waterT = -1;
+  const wc = water.getContext('2d', {willReadFrequently: true}), wimg = wc.createImageData(wn, wn);
+  let waterAt = {x: Infinity, z: Infinity};
   function sampleWater(cx, cz) {
     const d = wimg.data;
     for (let j = 0; j < wn; j++) for (let i = 0; i < wn; i++) {
@@ -132,7 +138,53 @@ export async function createWorldNav({world, toast = () => {}}) {
     for (let i = Math.floor(x0 / 100); i <= Math.floor(x1 / 100); i++) for (let j = Math.floor(z0 / 100); j <= Math.floor(z1 / 100); j++)
       for (const l of cells.get(`${i},${j}`) || []) fn(l);
   }
-  // Draw the world round (cx, cz) into ctx: `toScreen` maps world metres to the canvas.
+  // The street grid is static. Rasterize a north-up patch with spare
+  // room for travel, then move it with the map. Supersample the fine
+  // road edges so they stay legible when the camera rotates.
+  const walkingRadius = 150;
+  function patch() {
+    const canvas = document.createElement('canvas');
+    return {canvas, ctx: canvas.getContext('2d', {willReadFrequently: true})};
+  }
+  let current = patch();
+  // Keep the active patch separate so a cancelled pin cannot evict it.
+  // Allocate only on pin requests. Cap the extra canvases beyond the
+  // original two at one 1140-square RGBA image's worth of pixels.
+  const recent = [];
+  const recentLimit = 1 + Math.floor((MINI * 6 / Math.ceil(MINI * 3 * dpr)) ** 2);
+  function covers(layer, x, z, radius) {
+    return layer?.radius === radius && Math.abs(x-layer.x) <= radius*.4 && Math.abs(z-layer.z) <= radius*.4;
+  }
+  function paintPatch(layer, x, z, radius) {
+    const {canvas: roads, ctx: roadCtx} = layer;
+    const scale = MINI * dpr / (radius * 2);
+    layer.x = x; layer.z = z; layer.radius = radius;
+    const span = radius * 1.5, travel = radius * .4;
+    const size = Math.ceil(4 * span * scale);
+    if (roads.width !== size || roads.height !== size) roads.width = roads.height = size;
+    roadCtx.setTransform(1, 0, 0, 1, 0, 0);
+    roadCtx.clearRect(0, 0, size, size);
+    const resolution = size / (2 * span);
+    roadCtx.setTransform(resolution, 0, 0, resolution, size/2-x*resolution, size/2-z*resolution);
+    // Long roads are indexed by midpoint. Include every cell that
+    // would be queried before the next patch refresh.
+    const reach = span + travel;
+    drawRoads(roadCtx, x-reach, z-reach, x+reach, z+reach, scale);
+  }
+  function drawStreetLayer(ctx, x, z, radius) {
+    if (!covers(current, x, z, radius)) {
+      const hit = recent.findIndex(layer => covers(layer, x, z, radius));
+      if (hit < 0) paintPatch(current, x, z, radius);
+      else {
+        const previous = current;
+        current = recent.splice(hit, 1)[0];
+        recent.unshift(previous);
+      }
+    }
+    const span = radius * 1.5;
+    ctx.drawImage(current.canvas, current.x-span, current.z-span, span*2, span*2);
+  }
+
   function drawRoads(ctx, x0, z0, x1, z1, scale) {
     ctx.lineCap = 'round';
     for (const pass of [0, 1, 2]) {
@@ -160,11 +212,14 @@ export async function createWorldNav({world, toast = () => {}}) {
     ctx.restore();
   }
   const markers = [];   // extra pins from the taxi: {x, z, color}
-  let miniT = 0;
-  function drawMini(t) {
-    if (mini.hidden) return;
-    const b = world.body, R = world.vehicle === 'car' ? 230 : 150, scale = MINI * dpr / (R * 2);
-    if (t - waterT > .5 || Math.hypot(b.x - waterAt.x, b.z - waterAt.z) > 60) { sampleWater(b.x, b.z); waterT = t; }
+  function drawMini() {
+    // The quiet walking screen hides the minimap after two seconds.
+    // Keep routing active but do not repaint a transparent canvas.
+    if (mini.hidden || document.body.classList.contains('quiet')) return;
+    const b = world.body, R = world.vehicle === 'car' ? 230 : walkingRadius, scale = MINI * dpr / (R * 2);
+    // Leave a texel for filtering, including at the wider driving zoom.
+    const margin = WATER_R - R - WATER_CELL;
+    if (Math.abs(b.x-waterAt.x)>margin || Math.abs(b.z-waterAt.z)>margin) sampleWater(b.x,b.z);
     const ctx = mc, W = MINI * dpr;
     ctx.save();
     ctx.clearRect(0, 0, W, W);
@@ -176,15 +231,17 @@ export async function createWorldNav({world, toast = () => {}}) {
     ctx.translate(W / 2, W / 2); ctx.scale(scale, scale); ctx.rotate(cam - Math.PI); ctx.translate(-b.x, -b.z);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(water, waterAt.x - WATER_R, waterAt.z - WATER_R, WATER_R * 2, WATER_R * 2);
-    const span = R * 1.5;
-    drawRoads(ctx, b.x - span, b.z - span, b.x + span, b.z + span, scale);
+    drawStreetLayer(ctx, b.x, b.z, R);
     drawRoute(ctx, scale);
     for (const m of markers) pin(ctx, m.x, m.z, scale, m.color, -(cam - Math.PI));
     // Buses and the metro (the owner: make them obvious to take): each stop a blue square, each metro
     // entrance a ring in its line's colour, upright as the map turns.
     const tr = world.transit;
     if (tr) {
-      const up = -(cam - Math.PI), near = (x, z) => Math.abs(x - b.x) < span && Math.abs(z - b.z) < span;
+      // The circular clip is invariant under rotation. Allow ten CSS pixels
+      // for the widest marker, including stroke and antialiasing at the rim.
+      const up = -(cam - Math.PI), reach2 = (R + 10*dpr/scale) ** 2;
+      const near = (x,z) => (x-b.x)**2 + (z-b.z)**2 <= reach2;
       for (const st of tr.stops || []) if (near(st.spot[0], st.spot[1])) {
         ctx.save(); ctx.translate(st.spot[0], st.spot[1]); ctx.rotate(up); ctx.scale(dpr / scale, dpr / scale);
         ctx.fillStyle = '#2f6fc0'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.fillRect(-5, -5, 10, 10); ctx.strokeRect(-5, -5, 10, 10);
@@ -214,8 +271,7 @@ export async function createWorldNav({world, toast = () => {}}) {
     ctx.fillStyle = '#2e3b33'; ctx.font = `700 ${12 * dpr}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('N', Math.sin(nAng) * r, -Math.cos(nAng) * r);
     ctx.restore();
-    // The route's length left, under the map.
-    miniT = t;
+    display.putImageData(ctx.getImageData(0, 0, mini.width, mini.height), 0, 0);
   }
   let camera = null;
   // On foot within 60 m of a metro entrance or a bus stop: a chip by the minimap says which, how far, and
@@ -243,6 +299,15 @@ export async function createWorldNav({world, toast = () => {}}) {
 
   const nav = {
     get route() { return route; },
+    // Keep the current map intact while a pin loads or is cancelled.
+    prepareArrival([x,,z]) {
+      if (covers(current,x,z,walkingRadius) || recent.some(layer => covers(layer,x,z,walkingRadius))) return;
+      const incoming = recent.length < recentLimit ? patch() : recent.pop();
+      paintPatch(incoming, x, z, walkingRadius);
+      // Resolve deferred canvas commands before the first destination draw.
+      incoming.ctx.getImageData(0,0,1,1);
+      recent.unshift(incoming);
+    },
     graphs: {car: carGraph, get walk() { return graphFor(false); }},
     markers,
     /** Set a waypoint and plan the route there (by road in the taxi, on foot otherwise). */
@@ -282,7 +347,7 @@ export async function createWorldNav({world, toast = () => {}}) {
         else if (offRoute(route.pts, b.x, b.z).d > OFF) { const keep = route.keep; plan(route.target[0], route.target[1], {label: route.label, car: world.vehicle === 'car'}).keep = keep; }
       }
       drawChevrons(t);
-      drawMini(t);
+      drawMini();
       nav.stats.ms = performance.now() - t0;
     },
     fmt,

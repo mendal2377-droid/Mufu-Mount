@@ -44,9 +44,7 @@ export function createGroundSampler(scene) {
   };
 }
 
-export function createBirdKite(camera, scene, shared, routes, groundHeight) {
-  const bounds = new THREE.Box3().setFromPoints(routes.flatMap(r => r.points.map(p => new THREE.Vector3(...p))));
-  bounds.expandByScalar(1800);
+export function createKiteModel(camera, scene) {
   const bird = new THREE.Group();
   bird.name = "Swallow kite — painted silk, bamboo ribs and trailing ribbons";
   const silk = new THREE.MeshStandardMaterial({color: 0x233f50, roughness: .66, side: THREE.DoubleSide});
@@ -79,6 +77,12 @@ export function createBirdKite(camera, scene, shared, routes, groundHeight) {
   bird.position.set(0,-1.05,-7); bird.scale.setScalar(.62);
   bird.visible=false;
   camera.add(bird); scene.add(camera);
+  return {bird, tails};
+}
+
+export function createBirdKite(camera, {bird, tails}, shared, routes, groundHeight) {
+  const bounds = new THREE.Box3().setFromPoints(routes.flatMap(r => r.points.map(p => new THREE.Vector3(...p))));
+  bounds.expandByScalar(1800);
   let floor=0, sampleAt=-Infinity;
   const direction = new THREE.Vector3();
   return {

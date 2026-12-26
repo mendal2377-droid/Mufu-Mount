@@ -1,3 +1,9 @@
+import {landingPosition} from './landing-data.js';
+import {treeBatch, treeInstances} from './tree-view.js';
+import {clipSkyline} from './skyline-clip.js';
+import {indexFronts,streetFronts} from './street-fronts.js';
+import {cityStream, heightsFromDelta, unpackLanding} from './city-stream.js';
+import {compactWaterGrid} from './water-grid.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -116,7 +122,7 @@ const SEASONS = {
   plum: {year: ['#8FB45A', '#6E8F48', '#B98A48', '#F3CFD8']},
 };
 
-function treeGeometry(spec, seed) {
+function treeGeometry(spec, seed, middle=false) {
   let s = seed;
   const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const parts = [], colour = (g, hex) => {
@@ -142,12 +148,12 @@ function treeGeometry(spec, seed) {
     trunk.translate(0, spec.h * .31, 0);
     parts.push(colour(trunk, spec.trunk));
   }
-  if (spec.far) {
-    const g = new THREE.IcosahedronGeometry(spec.r, 0).toNonIndexed();
+  if (spec.far || middle) {
+    const g = new THREE.IcosahedronGeometry(spec.r, 0);
     g.scale(1, .8, 1); g.translate(0, spec.h * .75, 0);
     const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3(), c = new THREE.Vector3(0, spec.h * .75, 0);
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(c).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-    parts.push(colour(g, '#ffffff'));
+    parts.push(colour(g, middle ? spec.crown : '#ffffff'));
   } else if (spec.cone) {
     for (let k = 0; k < spec.cone; k++) {
       const t = k / spec.cone, g = new THREE.ConeGeometry(spec.r * (1 - t * .75), spec.h * .42, 8, 1).toNonIndexed();
@@ -243,14 +249,28 @@ function lotusGeometry(spec, colour) {
   return out;
 }
 
-export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, snow, onProgress}) {
+export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, snow, onProgress, entrySpawn, landingId, landing}) {
   const base = `/scenes/${id}/`;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [meta, gltf, walkBuf, trees] = await Promise.all([
-    fetch(base + 'scene.json').then(r => r.json()),
-    loader.loadAsync(base + 'static.glb', e => onProgress?.(e.total ? e.loaded / e.total : 0)),
-    fetch(base + 'walk.bin').then(r => r.arrayBuffer()),
-    fetch(base + 'trees.json').then(r => r.json()),
+  const early=landing && landing.id===landingId ? await landing.ready : null;
+  const metadata = early ? Promise.resolve(early.meta) : fetch(base + 'scene.json').then(r => r.json());
+  const stream = id==='core' && typeof DecompressionStream==='function' ? await cityStream(base,onProgress,early?.source) : null;
+  const local = stream && landingId ? Promise.all([metadata,stream.read('start-'+landingId)])
+    .then(([meta,data])=>unpackLanding(data,meta.walk.noWalk)) : null;
+  const readTrees=()=>stream.read('trees').then(b=>JSON.parse(new TextDecoder().decode(b)));
+  const [meta, gltf, walkBuf, trees, waterData] = await Promise.all([
+    metadata,
+    stream ? metadata.then(async meta=>{
+      const pos=landingPosition(meta,entrySpawn);
+      await stream.ensure(pos,local ? 300 : 850,!local);
+      return stream;
+    }) : loader.loadAsync(base + 'static.glb', e => onProgress?.(e.total ? e.loaded / e.total : 0)),
+    local ? local.then(l=>l.heights.buffer) : stream ? stream.read('walk').then(heightsFromDelta) :
+      fetch(base + 'walk.bin').then(r => { if (!r.ok) throw Error('Walk grid unavailable'); return r.arrayBuffer(); }),
+    local ? local.then(l=>l.trees) : stream ? readTrees() : fetch(base + 'trees.json').then(r => r.json()),
+    stream ? stream.read('water') : metadata.then(meta => meta.walk.water
+      ? fetch(base + 'water.bin').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)
+      : null),
   ]);
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xa8d0ea, .0011);
@@ -259,17 +279,32 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   // Xuanwu Lake the lake bed (under 1 m of water) fought the water in grey lines across it. 4 m at
   // most: the glide camera trails the glider by 11 m. Here, not in frame(): every render of the
   // world passes through, the test shots' too.
+  const treeView = new THREE.Frustum(), treeClip = new THREE.Matrix4();
   scene.onBeforeRender = (renderer, s, camera) => {
     const p = camera.position, near = Math.min(4, Math.max(.1, (p.y - (surface(p.x, p.z) ?? 0)) * .01));
     if (Math.abs(camera.near - near) > 1e-3) { camera.near = near; camera.updateProjectionMatrix(); }
+    if (stream) {
+      // Use the final lens, including postcard poses and view transitions.
+      treeView.setFromProjectionMatrix(treeClip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for(const trim of trims) if(trim.visible) trim.fitView?.(world.cullFronts ? treeView : null);
+      // At the intersection, repacking the whole street (129 instances)
+      // on camera changes cost more than drawing the short batches intact.
+      // Keep the shadow silhouettes independent in both cases.
+      let count = 0;
+      for (const k of lodKinds) count += k.close.count + (k.avenue?.count || 0);
+      const view = world.cullTrees && count > world.treeBatchLimit ? treeView : null;
+      for (const k of lodKinds) {
+        k.close.draw(view, k.instances);
+        k.avenue?.draw(view, k.instances);
+      }
+    }
   };
   const walk = meta.walk, heights = new Int16Array(walkBuf);
   // cellZ: the whole metres the last cellOf's grid stores its heights above (zOff, for ground over
   // the Int16 centimetres' 320 m: Purple Mountain). Declared here: cellOf runs while the world loads.
   let cellZ = 0;
   // Water surfaces (same layout as the walk grid), where a boat can be steered.
-  const waterBuf = walk.water ? await fetch(base + 'water.bin').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null) : null;
-  const waterHeights = waterBuf ? new Int16Array(waterBuf) : null;
+  const waterHeights = waterData ? compactWaterGrid(new Int16Array(waterData)) : null;
 
   // The water's distance from its shores (src/xuanwu-life.js), made when the water's shader first
   // compiles: the walk grids are loaded by then.
@@ -326,6 +361,22 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       s.vertexShader = 'varying vec3 vWorldPos;varying float vUp;\n#ifdef FACADE_TOP\nattribute float wallTop;varying float vTop;\n#endif\n' + s.vertexShader.replace('#include <worldpos_vertex>',
         '#include <worldpos_vertex>\nvWorldPos=(modelMatrix*vec4(transformed,1.)).xyz;vUp=normalize(mat3(modelMatrix)*objectNormal).y;\n#ifdef FACADE_TOP\nvTop=wallTop;\n#endif\n');
       s.fragmentShader = 'uniform float worldOdd;uniform vec3 worldTint;uniform float citySnow,worldMottle,worldScale,worldJoints,cityTime,worldWater,worldWindows,citySunset,cityDawn,worldFar,worldFacade,worldRoad,worldWalk,cityNight,cityLit,cityShops,worldLotus,citySeason,worldHard,worldLawn,cityWet,cityCover,cityRain,worldStreaks;uniform vec3 hazeColor;uniform vec2 worldCourses;uniform vec4 skyClip,shoreBox;uniform sampler2D shoreTex;varying vec3 vWorldPos;varying float vUp;\n#ifdef FACADE_TOP\nvarying float vTop;\n#endif\n' +
+        // These three materials already have distinct shader keys. Give
+        // the compiler their fixed features so street pixels skip the lake,
+        // masonry and skyline paths without any additional programs.
+        (facade || road || walkway ? `
+          #define worldWater 0.
+          #define worldLotus 0.
+          #define worldLawn 0.
+          #define worldWindows 0.
+          #define worldStreaks 0.
+          #define worldCourses vec2(0.,1.)
+          #define worldJoints 0.
+          #define worldFacade ${facade ? '1.' : '0.'}
+          #define worldRoad ${road ? '1.' : '0.'}
+          #define worldWalk ${walkway ? '1.' : '0.'}
+          #define worldHard ${facade ? '0.' : '1.'}
+        ` : '') +
         'float lwHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n' +
         'float lwNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(lwHash(i),lwHash(i+vec2(1,0)),f.x),mix(lwHash(i+vec2(0,1)),lwHash(i+1.),f.x),f.y);}\n' +
         s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -450,7 +501,12 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
             vec2 cell=vec2((vWorldPos.x+vWorldPos.z)/2.4,vWorldPos.y/3.8);
             vec2 f=fract(cell);float fw2=max(fwidth(cell.x),fwidth(cell.y));
             float frame=max(smoothstep(.82,.9,f.y),smoothstep(.9,.96,f.x))*(1.-smoothstep(.2,.6,fw2));
-            diffuseColor.rgb*=1.-frame*.12*side*worldWindows;
+            // Vary panes in vertical bays and catch the sky on upper storeys.
+            float pane=lwHash(floor(cell));
+            float detail=side*worldWindows*(1.-smoothstep(.2,.65,fw2));
+            vec3 skyGlass=mix(vec3(.16,.27,.34),vec3(.55,.7,.76),smoothstep(0.,120.,vWorldPos.y));
+            diffuseColor.rgb=mix(diffuseColor.rgb,skyGlass*(.8+.28*pane),detail*.32);
+            diffuseColor.rgb*=1.-frame*.27*side*worldWindows;
             // Lit windows only where they read: they fade out with distance and with the skyline haze,
             // or far towers become specks of light floating in the sky.
             float dist=length(vViewPosition);
@@ -502,6 +558,22 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
               float k=1.-smoothstep(.12,.38,fw);
               vec3 glass=mix(vec3(.16,.22,.27),vec3(.42,.52,.6),.35+.3*lwHash(vec2(floor(u/sp),floor(h/fh))));
               if(shop)glass=vec3(.28,.24,.2);
+              // When individual panes disappear, keep broad bands of reflected sky
+              // on office towers so the walls do not revert to solid beige.
+              if(st>.3 && st<.6){
+                float band=.5+.5*cos(h*1.904);
+                float floors=mix(.5,band,1.-smoothstep(.3,.75,fwidth(h/fh)));
+                vec3 reflection=mix(vec3(.16,.23,.27),vec3(.52,.63,.69),smoothstep(0.,120.,h));
+                diffuseColor.rgb=mix(diffuseColor.rgb,reflection*(.76+.34*floors),.52*(1.-k));
+              }
+              // A centre stile and a lighter transom give the street-level
+              // openings scale. Fade them before they become subpixel lines.
+              float paneX=shop?fract(u/4.6):fu;
+              float paneY=shop?h/4.2:fv;
+              float stile=1.-smoothstep(.007,.012+fw,abs(paneX-.5));
+              float rail=1.-smoothstep(.009,.014+fw,abs(paneY-.7));
+              glass*=.84+.32*paneY;
+              glass=mix(glass,vec3(.085,.12,.14),max(stile,rail)*(1.-smoothstep(.015,.07,fw)));
               // Recessed windows (design/CHONGQING-STUDY.md): the glass sits a little back in the wall.
               // The eye's ray through each point of the opening is followed in to the glass; where it
               // meets the reveal first, the reveal is drawn instead (the head in shadow, the sill catching
@@ -565,6 +637,43 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
                   if(fv<.2||crown&&win<.5)diffuseColor.rgb=mix(diffuseColor.rgb,accent,k*.75);
                 }
               }
+              if(st>.3 && st<.6) {
+                // Reflected sky and alternating banks of shades in the office curtain walls.
+                float strip=fract(u/6.4);
+                float shade=lwHash(vec2(floor(u/6.4),floor(h/fh)));
+                float rib=1.-smoothstep(.012,.026+fw,abs(strip-.5));
+                vec3 tint=mix(vec3(.44,.67,.73),vec3(.84,.72,.56),bh);
+                diffuseColor.rgb=mix(diffuseColor.rgb,tint*(.55+.45*smoothstep(0.,75.,h)),.34);
+                diffuseColor.rgb*=.79+.21*shade+.19*step(.81,shade)*step(.45,fv)*k;
+                // Blinds hang at different heights, grouped by office.
+                // Keep wider sky reflections above the neighbouring roofs.
+                float pane=lwHash(vec2(floor(u/3.2),floor(h/fh)+13.*bh));
+                float blind=step(.51,pane)*smoothstep(.19+.62*shade,.23+.62*shade,fv);
+                float closePane=glassIn*(1.-smoothstep(.04,.18,fw));
+                vec3 linen=mix(vec3(.50,.40,.28),vec3(.81,.75,.59),pane);
+                // A shared reveal under each lintel, but different blinds
+                // and reflected light in each two-pane room.
+                vec3 cool=mix(vec3(.075,.16,.205),vec3(.33,.53,.62),pane);
+                float fold=.94+.06*cos(fu*31.416)*(1.-smoothstep(.02,.08,fw));
+                glass=mix(mix(diffuseColor.rgb,cool,.54),linen*fold,blind*.78);
+                glass*=.67+.33*smoothstep(.0,.22,wt-fv);
+                glass*=.79+.21*smoothstep(.0,.09,min(fu,1.-fu));
+                glass=mix(glass,vec3(.05,.10,.13),max(stile,rail)*.75);
+                float sky=smoothstep(.03,.46,normalize(vWorldPos-cameraPosition).y);
+                diffuseColor.rgb=mix(diffuseColor.rgb,glass,closePane);
+                diffuseColor.rgb+=glassIn*k*vec3(.085,.143,.19)*sky;
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.61,.58),rib*k*.57);
+              }
+              if(h<3.36 && st<.6 && !walkup) {
+                float bay=fract(u/4.6),seed=lwHash(vec2(floor(u/4.6),bh));
+                vec3 display=mix(vec3(.09,.16,.2),vec3(.39,.46,.45),h*.26);
+                float blind=step(.73,seed)*step(h,2.5);
+                display=mix(display,vec3(.4,.28,.16),blind*.65);
+                float frame=step(abs(bay-.5),.016)+step(.46,abs(bay-.5))+step(2.57,h)*step(h,2.68);
+                display=mix(display,vec3(.085,.12,.13),min(1.,frame));
+                if(h>2.88) display=mix(vec3(.055,.18,.17),vec3(.44,.12,.07),step(.6,seed));
+                diffuseColor.rgb=mix(diffuseColor.rgb,display,1.-smoothstep(80.,225.,length(vViewPosition)));
+              }
               // Each window has its own bedtime: the clock's lit share falls through the night
               // and windows go dark one by one. Shops close at ten. Far windows fade (they fizz),
               // less so at night, when the lit city should sparkle into the distance.
@@ -603,8 +712,8 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
           // Skyline haze: towers fade toward the sky colour with distance, never to nothing.
           if(worldFar>.5){float d=length(vViewPosition);gl_FragColor.rgb=mix(gl_FragColor.rgb,hazeColor,smoothstep(800.,9000.,d)*.45);}`);
     };
-    mat.customProgramCacheKey = () => 'landmark-paint-v15' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
-    cache.set(name, mat);
+    mat.customProgramCacheKey = () => 'landmark-paint-v16' + (facade ? 'f' : road ? 'r' : walkway ? 'w' : '');
+    cache.set(key, mat);
     return mat;
   }
   let staticTriangles = 0;
@@ -622,7 +731,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     }
     g.setAttribute('wallTop', new THREE.BufferAttribute(top, 1));
   }
-  gltf.scene.traverse(o => {
+  function prepareMesh(o) {
     if (!o.isMesh) return;
     // Blender's exporter writes a blank COLOR_0 beside the real colours (COLOR_1): use the real ones.
     if (o.geometry.attributes.color_1) { o.geometry.setAttribute('color', o.geometry.attributes.color_1); o.geometry.deleteAttribute('color_1'); }
@@ -633,30 +742,88 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     const mat = Array.isArray(o.material) ? o.material[0] : o.material;
     o.castShadow = !GROUND_MATERIALS.has(mat.name); o.receiveShadow = true;
     staticTriangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-  });
+  }
+  gltf.scene.traverse(prepareMesh);
   // Big meshes cut into 800 m tiles (src/mesh-tiles.js; 400 m made 2,500 draw calls a frame): drawn only where in view and within the haze.
   // The horizon's far land and skyline stay whole: they are there to be seen from everywhere.
-  const tiling = tileScene(gltf.scene, {size: 800, keep: (o) => /^(Far|Skyline|Horizon)/.test(o.name) || /^(Far|Skyline|Horizon)/.test(o.parent?.name || '')});
+  if (!stream) tileScene(gltf.scene, {size: 800, keep: (o) => /^(Far|Skyline|Horizon)/.test(o.name) || /^(Far|Skyline|Horizon)/.test(o.parent?.name || '')});
   const tiles = [];
-  gltf.scene.traverse((o) => { if (o.userData.tileOf) { o.updateWorldMatrix(true, false); const c = o.geometry.boundingSphere.center.clone().applyMatrix4(o.matrixWorld); tiles.push({o, c, r: o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis()}); } });
+  // Three uploads a mesh's vertex attributes during projection, before
+  // checking material visibility. A small pool can prepare the other side
+  // of the street without drawing it or changing any real mesh's culling.
+  const uploadMaterial=new THREE.MeshBasicMaterial({visible:false});
+  const uploads=[];
+  let pendingUploads=[];
+  let arrivalFrames=0;
+  function prepareTurn(){
+    // A long jump already uploads the destination's visible street.
+    // Leave those first submissions clear of speculative vertex data.
+    if(arrivalFrames>0){
+      arrivalFrames--;
+      for(const slot of uploads) slot.visible=false;
+      return;
+    }
+    let used=0,bytes=0;
+    while(pendingUploads.length && used<8 && bytes<192*1024){
+      const q=pendingUploads.pop();
+      if(q.resident || !q.o.visible) continue;
+      const g=q.o.geometry;
+      if(!uploads[used]){
+        const slot=new THREE.Mesh(g,uploadMaterial);
+        slot.frustumCulled=false;
+        slot.name='Street vertex upload';
+        scene.add(slot);
+        uploads.push(slot);
+      }
+      const slot=uploads[used++];
+      slot.geometry=g;
+      slot.visible=true;
+      for(const a of Object.values(g.attributes)) bytes+=a.array.byteLength;
+    }
+    for(;used<uploads.length;used++) uploads[used].visible=false;
+  }
+  let pondPlants = [];
+  function register(o) {
+    if (!o.userData.tileOf) return;
+    o.updateWorldMatrix(true, false);
+    const sphere = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
+    // A long thin road's sphere extends several blocks past the road.
+    // Store its actual footprint for the street visibility check.
+    if(!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    const bounds=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+    if(stream && o.material.name==='facade') indexFronts(o);
+    const tile={o,c:sphere.center,r:sphere.radius,bounds,resident:false};
+    if(stream) o.geometry.attributes.position.onUpload(()=>{tile.resident=true;});
+    tiles.push(tile);
+  }
+  gltf.scene.traverse(register);
+  if (stream) stream.prepare = o=>{ prepareMesh(o); register(o); };
   scene.add(gltf.scene);
 
   // The city's towers on the horizon, wherever this world is.
-  const skyline = await loadSkyline(loader);
-  if (skyline && meta.origin_wgs84?.length === 2) {
-    const [olat, olon] = meta.origin_wgs84, [clat, clon] = skyline.meta.origin_wgs84;
-    const sx = (clon - olon) * 111320 * Math.cos(olat * Math.PI / 180), sy = (clat - olat) * 110574;
-    const g = skyline.scene.clone(true);
-    g.position.set(sx, -(meta.base_z || 0), -sy);
-    g.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => paint(m, true)) : paint(o.material, true); o.castShadow = o.receiveShadow = false; o.frustumCulled = false; } });
-    g.name = 'skyline';
-    scene.add(g);
+  async function addSkyline() {
+    const skyline = await loadSkyline(loader);
+    if (skyline && meta.origin_wgs84?.length === 2) {
+      const [olat, olon] = meta.origin_wgs84, [clat, clon] = skyline.meta.origin_wgs84;
+      const sx = (clon - olon) * 111320 * Math.cos(olat * Math.PI / 180), sy = (clat - olat) * 110574;
+      const g = skyline.scene.clone(true);
+      g.position.set(sx, -(meta.base_z || 0), -sy);
+      if (stream) clipSkyline(g, meta.skyline_clip);
+      g.traverse(o => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map(m => paint(m, true)) : paint(o.material, true); o.castShadow = o.receiveShadow = false; o.frustumCulled = false; } });
+      // Draw the distant towers after the opaque street. Let depth reject
+      // blocked windows before the fragment shader shades them.
+      if(stream) g.renderOrder=1;
+      g.name = 'skyline';
+      scene.add(g);
+    }
   }
+  if(!local) await addSkyline();
 
   // --- Trees: one instanced draw per kind, swaying with the shared clock --------------------------
   // Metro and buses on real lines (src/transit.js; Tiny Nanjing only), loaded before the trees: its
   // stops and entrances need clear ground round them, its buses a clear path.
-  const transit = meta.transit ? await loadTransit(base, {scene, bands, heightAt, roadAt, surface, nearest}) : null;
+  const loadLines=()=>loadTransit(base, {scene, bands, heightAt, roadAt, surface, nearest});
+  let transit = meta.transit && !local ? await loadLines() : null;
   // A tree taken out: the ground its trunk was stamped out of the walk grid becomes walkable again,
   // at the height of the ground round it, and road (an odd centimetre) where the ground round it is.
   function uproot(t) {
@@ -669,31 +836,9 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       heights[c] = ring.filter(([, r]) => r !== null).length >= 2 ? cm | 1 : cm;
     }
   }
-  const clear = transit ? transit.clearings() : [];
-  const inClearing = t => clear.some(([x, z, r]) => Math.abs(t[1] - x) < r && Math.abs(t[3] - z) < r && Math.hypot(t[1] - x, t[3] - z) < r);
-  // A trunk in the edge of a carriageway: road on two sides of it within 2 m. The Mufu model's trees
-  // along Yongji Avenue stood so, and stopped the bike dead (tests/mufu-journey-browser.mjs).
-  const inRoad = t => t[0] !== 'lamp' && [[2, 0], [-2, 0], [0, 2], [0, -2]].filter(([dx, dz]) => roadAt(t[1] + dx, t[3] + dz) !== null).length >= 2;
-  let uprooted = 0;
-  for (let i = trees.length - 1; i >= 0; i--) {
-    const t = trees[i];
-    if (t[0] === 'far') continue;
-    // The owner found stops and entrances behind trees, and trees in the road.
-    if (inClearing(t) || inRoad(t)) { uproot(t); trees.splice(i, 1); uprooted++; }
-  }
-  const byKind = {};
-  for (const t of trees) (byKind[t[0]] ||= []).push(t);
-  // Trunks in a 10 m hash, so the chase camera can step in front of a tree instead of staring at
-  // its bark (an avenue every 9 m puts one behind you constantly).
-  const trunks = new Map(), crowns = new Map();
-  for (const t of trees) {
-    const spec = TREES[t[0]];
-    if (!spec || spec.far || spec.lotus || spec.flower) continue;
-    const key = `${Math.floor(t[1] / 10)},${Math.floor(t[3] / 10)}`;
-    (trunks.get(key) || trunks.set(key, []).get(key)).push([t[1], t[3], (spec.lamp ? .15 : spec.r * .09 * t[5]) + .45]);
-    // Crowns, for the birds to perch in (src/world-birds.js): centre height and radius as drawn.
-    if (!spec.lamp && !spec.hang) (crowns.get(key) || crowns.set(key, []).get(key)).push([t[1], t[2] + spec.h * (spec.cone ? .55 : .74) * t[5], t[3], spec.r * t[5] * (spec.cone ? .6 : .9), t[0]]);
-  }
+  let uprooted=0, treeCount=trees.length;
+  let trunks = new Map(), crowns = new Map();
+  const yieldWork=()=>new Promise(resolve=>setTimeout(resolve,0));
   // Is a trunk within r of (x, z)? For placing benches (src/world-seats.js): not every tree is stamped
   // out of the walk grid.
   function nearTrunk(x, z, r) {
@@ -750,7 +895,9 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
         diffuseColor.rgb=mix(diffuseColor.rgb,mix(ca,cb,sf)*shade,vCrown);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9,.92,.9),citySnow*.45);`);
     };
-    m.customProgramCacheKey = () => 'landmark-trees-v2-' + kind;
+    // Species palettes are uniforms. A new program per tree kind used to
+    // stall the first camera turn that revealed a distant stand.
+    m.customProgramCacheKey = () => 'landmark-trees-v3';
     treeMats.set(kind, m);
     return m;
   }
@@ -768,133 +915,354 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   // Level of detail: near trees (within NEAR_R of the traveller, at most NEAR_CAP of them) get the
   // full painted crown; every other tree is a silhouette of a few triangles in the same colour. All
   // trees at full detail were ~2.6 M triangles in Zhongshan, too heavy for a phone.
-  const NEAR_R = 280, NEAR_CAP = 2500, NEAR_R_LITE = 150, LOD_CELL = 64;
-  const lodKinds = [];
+  const NEAR_R = 280, NEAR_CAP = 2500, NEAR_R_LITE = 150, LOD_CELL = 64, SECTOR = 512;
+  let lodKinds = [];
   let treeTriangles = 0;
-  // Street lamps on a carriageway (dual carriageways: one side's pavement lamps fell on the other
-  // carriageway) are left out: three of four road cells round the post.
-  if (byKind.lamp) byKind.lamp = byKind.lamp.filter(t => [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]
-    .filter(([dx, dz]) => roadAt(t[1] + dx, t[3] + dz) !== null).length < 3 && !transit?.onBusPath(t[1], t[3]));
-  for (const [kind, list] of Object.entries(byKind)) {
-    const spec = TREES[kind] || TREES.broadleaf, geo = treeGeometry(spec, 101 + kind.length * 17);
-    // Per-tree tint: far crowns pick from the canopy palette so the forest reads as painted
-    // patches, near trees vary a little in value. Far crowns are white in the geometry, so the
-    // instance colour is the colour.
-    const tints = spec.far ? ['#5A8A3C', '#6E9B3E', '#47733A', '#86A84A', '#3E6A3E'].map(h => new THREE.Color(h)) : null;
-    const tint = new THREE.Color(), mats = [], cols = [];
-    list.forEach(t => {
-      // On the ground the walker stands on, where a walk grid knows it (and it is near: a tree on
-      // a roof garden or a bridge keeps its own height).
-      // The trunk's own cell is stamped unwalkable, so the ground just round it: the lowest of a
-      // ring of samples, so no side of the trunk floats.
-      if (!spec.far && !spec.lamp) {
-        let g = null;
-        for (const [dx, dz] of [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [4, 0], [-4, 0], [0, 4], [0, -4]]) {
-          const h = heightAt(t[1] + dx, t[3] + dz);
-          if (h !== null && Math.abs(h - t[2]) < 6) g = g === null ? h : Math.min(g, h);
-        }
-        if (g !== null) t[2] = g;
-      }
-      q.setFromAxisAngle(up, t[4]); sc.setScalar(t[5]); pos.set(t[1], t[2], t[3]);
-      mats.push(new THREE.Matrix4().compose(pos, q, sc));
-      const r = Math.abs(Math.sin(t[1] * 12.9898 + t[3] * 78.233)) % 1;
-      if (tints) tint.copy(tints[Math.floor(r * tints.length) % tints.length]); else tint.setScalar(.9 + r * .2);
-      cols.push(tint.clone());
-    });
-    const lod = !spec.far && !spec.lotus && !spec.flower && list.length > 60;
-    // Up close, the painted tree where there is one (src/painted-trees.js; the plane first).
-    const painted = !spec.far && !spec.lamp ? paintedTree(kind, spec, {bands, shared, seasons: SEASONS}) : null;
-    const near = new THREE.InstancedMesh(painted ? painted.geometry : geo, painted ? painted.materials : spec.lamp ? lampMat : treeMaterial(kind, spec),
-      lod ? Math.min(list.length, NEAR_CAP) : list.length);
-    near.name = `trees ${kind}`;
-    if (!lod) {
-      mats.forEach((m, i) => { near.setMatrixAt(i, m); near.setColorAt(i, cols[i]); });
-      near.computeBoundingSphere(); near.receiveShadow = true; scene.add(near);
-      if (!spec.lotus && !spec.flower && !spec.lamp) {
-        const caster = new THREE.InstancedMesh(silhouetteGeometry(spec), shadowOnly, list.length);
-        caster.instanceMatrix = near.instanceMatrix; caster.castShadow = true; caster.frustumCulled = false; scene.add(caster);
-      }
-      treeTriangles += geo.attributes.position.count / 3 * list.length;
-      continue;
+  let planted=[];
+  async function plant(trees,background=false) {
+    // Stage all instances off-scene so the walker never sees duplicate crowns.
+    const nextTrunks=new Map(), nextCrowns=new Map(), nextLod=[], ponds=[], objects=[];
+    let triangles=0;
+
+    const clear = transit ? transit.clearings() : [];
+    const inClearing = t => clear.some(([x, z, r]) => Math.abs(t[1] - x) < r && Math.abs(t[3] - z) < r && Math.hypot(t[1] - x, t[3] - z) < r);
+    // A trunk in the edge of a carriageway: road on two sides of it within 2 m. The Mufu model's trees
+    // along Yongji Avenue stood so, and stopped the bike dead (tests/mufu-journey-browser.mjs).
+    const inRoad = t => t[0] !== 'lamp' && [[2, 0], [-2, 0], [0, 2], [0, -2]].filter(([dx, dz]) => roadAt(t[1] + dx, t[3] + dz) !== null).length >= 2;
+
+    const kept=[];
+    for (let i = trees.length - 1; i >= 0; i--) {
+      if(background && i%2048===0) await yieldWork();
+      const t = trees[i];
+      if (t[0] === 'far') { kept.push(t); continue; }
+      // The owner found stops and entrances behind trees, and trees in the road.
+      if (inClearing(t) || inRoad(t)) { uproot(t); uprooted++; } else kept.push(t);
     }
-    near.count = 0; near.frustumCulled = false; near.receiveShadow = true; scene.add(near);
-    // Shadows: never from the full crowns (HANDOFF 4.2: millions of triangles through the shadow map
-    // lost the GPU). An invisible silhouette shares the near trees' instance matrices and casts.
-    const caster = new THREE.InstancedMesh(silhouetteGeometry(spec), shadowOnly, near.instanceMatrix.count);
-    caster.instanceMatrix = near.instanceMatrix; caster.count = 0; caster.castShadow = true; caster.frustumCulled = false;
-    scene.add(caster);
-    const farGeo = silhouetteGeometry(spec), far = new THREE.InstancedMesh(farGeo, spec.lamp ? lampMat : treeMaterial(kind, spec), list.length);
-    mats.forEach((m, i) => { far.setMatrixAt(i, m); far.setColorAt(i, cols[i]); });
-    far.computeBoundingSphere(); far.name = `trees ${kind} far`; scene.add(far);
-    // The trees by 64 m cell, so the half-second pass below looks only at those near the walker (it
-    // went through all 330,000 every time: a 70-140 ms hitch every half second, 12 Dec).
-    const grid = new Map();
-    list.forEach((t, i) => { const key = `${Math.floor(t[1] / LOD_CELL)},${Math.floor(t[3] / LOD_CELL)}`; (grid.get(key) || grid.set(key, []).get(key)).push(i); });
-    lodKinds.push({list, mats, cols, near, far, caster, grid, shown: new Set(), slot: new Int32Array(list.length).fill(-1), packed: false});
-    treeTriangles += farGeo.attributes.position.count / 3 * list.length;
+    trees=kept.reverse();
+    const byKind = {};
+    for (const t of trees) (byKind[t[0]] ||= []).push(t);
+    // Trunks in a 10 m hash, so the chase camera can step in front of a tree instead of staring at
+    // its bark (an avenue every 9 m puts one behind you constantly).
+
+    let processed=0;
+    for (const t of trees) {
+      if(background && ++processed%4096===0) await yieldWork();
+      const spec = TREES[t[0]];
+      if (!spec || spec.far || spec.lotus || spec.flower) continue;
+      const key = `${Math.floor(t[1] / 10)},${Math.floor(t[3] / 10)}`;
+      (nextTrunks.get(key) || nextTrunks.set(key, []).get(key)).push([t[1], t[3], (spec.lamp ? .15 : spec.r * .09 * t[5]) + .45]);
+      // Crowns, for the birds to perch in (src/world-birds.js): centre height and radius as drawn.
+      if (!spec.lamp && !spec.hang) (nextCrowns.get(key) || nextCrowns.set(key, []).get(key)).push([t[1], t[2] + spec.h * (spec.cone ? .55 : .74) * t[5], t[3], spec.r * t[5] * (spec.cone ? .6 : .9), t[0]]);
+    }
+
+    // Street lamps on a carriageway (dual carriageways: one side's pavement lamps fell on the other
+    // carriageway) are left out: three of four road cells round the post.
+    if (byKind.lamp) byKind.lamp = byKind.lamp.filter(t => [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]
+      .filter(([dx, dz]) => roadAt(t[1] + dx, t[3] + dz) !== null).length < 3 && !transit?.onBusPath(t[1], t[3]));
+    for (const [kind, list] of Object.entries(byKind)) {
+      const spec = TREES[kind] || TREES.broadleaf, geo = treeGeometry(spec, 101 + kind.length * 17);
+      // Per-tree tint: far crowns pick from the canopy palette so the forest reads as painted
+      // patches, near trees vary a little in value. Far crowns are white in the geometry, so the
+      // instance colour is the colour.
+      const tints = spec.far ? ['#5A8A3C', '#6E9B3E', '#47733A', '#86A84A', '#3E6A3E'].map(h => new THREE.Color(h)) : null;
+      const tint = new THREE.Color(), instances = treeInstances(list.length);
+      for(let ti=0;ti<list.length;ti++) {
+        if(background && ti%4096===0) await yieldWork();
+        const t=list[ti];
+        // On the ground the walker stands on, where a walk grid knows it (and it is near: a tree on
+        // a roof garden or a bridge keeps its own height).
+        // The trunk's own cell is stamped unwalkable, so the ground just round it: the lowest of a
+        // ring of samples, so no side of the trunk floats.
+        if (!spec.far && !spec.lamp) {
+          let g = null;
+          for (const [dx, dz] of [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [4, 0], [-4, 0], [0, 4], [0, -4]]) {
+            const h = heightAt(t[1] + dx, t[3] + dz);
+            if (h !== null && Math.abs(h - t[2]) < 6) g = g === null ? h : Math.min(g, h);
+          }
+          if (g !== null) t[2] = g;
+        }
+        q.setFromAxisAngle(up, t[4]); sc.setScalar(t[5]); pos.set(t[1], t[2], t[3]);
+        m4.compose(pos, q, sc);
+        const r = Math.abs(Math.sin(t[1] * 12.9898 + t[3] * 78.233)) % 1;
+        if (tints) tint.copy(tints[Math.floor(r * tints.length) % tints.length]); else tint.setScalar(.9 + r * .2);
+        instances.set(ti, m4, tint);
+      }
+      const lod = !spec.far && !spec.lotus && !spec.flower && list.length > 60;
+      // Up close, the painted tree where there is one (src/painted-trees.js; the plane first).
+      const painted = !spec.far && !spec.lamp ? paintedTree(kind, spec, {bands, shared, seasons: SEASONS}) : null;
+      const near = new THREE.InstancedMesh(painted ? painted.geometry : geo, painted ? painted.materials : spec.lamp ? lampMat : treeMaterial(kind, spec),
+        lod ? Math.min(list.length, NEAR_CAP) : list.length);
+      near.name = `trees ${kind}`;
+      if (!lod) {
+        instances.restore(near);
+        if (spec.lotus || spec.flower) {
+          near.computeBoundingBox();
+          ponds.push(near);
+        }
+        near.computeBoundingSphere(); near.receiveShadow = true; objects.push(near);
+        if (!spec.lotus && !spec.flower && !spec.lamp) {
+          const caster = new THREE.InstancedMesh(silhouetteGeometry(spec), shadowOnly, list.length);
+          caster.instanceMatrix = near.instanceMatrix; caster.castShadow = true; caster.frustumCulled = false;
+          // The distant forest is hidden at street level. Its old detached
+          // silhouette kept drawing tens of thousands of invisible triangles.
+          if(spec.far) near.add(caster);
+          else objects.push(caster);
+        }
+        triangles += geo.attributes.position.count / 3 * list.length;
+        continue;
+      }
+      near.count = 0; near.frustumCulled = false; near.receiveShadow = true; objects.push(near);
+      // Shadows: never from the full crowns (HANDOFF 4.2: millions of triangles through the shadow map
+      // lost the GPU). A silhouette casts even when the painted crown is behind the lens.
+      const caster = new THREE.InstancedMesh(silhouetteGeometry(spec), shadowOnly, near.instanceMatrix.count);
+      if (!stream) caster.instanceMatrix = near.instanceMatrix;
+      caster.count = 0; caster.castShadow = true; caster.frustumCulled = false;
+      objects.push(caster);
+      const farGeo = silhouetteGeometry(spec), far = new THREE.InstancedMesh(farGeo, spec.lamp ? lampMat : treeMaterial(kind, spec), list.length);
+      instances.restore(far);
+      far.computeBoundingSphere(); far.name = `trees ${kind} far`; objects.push(far);
+      // The trees by 64 m cell, so the half-second pass below looks only at those near the walker (it
+      // went through all 330,000 every time: a 70-140 ms hitch every half second, 12 Dec).
+      const grid = new Map();
+      list.forEach((t, i) => { const key = `${Math.floor(t[1] / LOD_CELL)},${Math.floor(t[3] / LOD_CELL)}`; (grid.get(key) || grid.set(key, []).get(key)).push(i); });
+      // A floating diamond reads poorly across a wide road. Keep a trunk
+      // and a rounded crown there, at thirty triangles per tree.
+      let middle=null;
+      if(id==='core' && !spec.lamp && !spec.cone) {
+        middle=new THREE.InstancedMesh(treeGeometry(spec,1,true),far.material,Math.min(list.length,NEAR_CAP));
+        middle.name='avenue '+kind; middle.count=0; middle.frustumCulled=false;
+        objects.push(middle);
+      }
+      // Skip whole sectors outside the haze when repacking after a long move.
+      // Keep original indices so sampling and the near/far slot map agree.
+      const sectors = new Map();
+      list.forEach((tr,i)=>{
+        const x=Math.floor(tr[1]/SECTOR), z=Math.floor(tr[3]/SECTOR), key=x+','+z;
+        if(!sectors.has(key)) sectors.set(key,{x:(x+.5)*SECTOR,z:(z+.5)*SECTOR,indices:[]});
+        sectors.get(key).indices.push(i);
+      });
+      const close = stream && treeBatch(near), avenue = stream && middle && treeBatch(middle);
+      nextLod.push({close, avenue, sectors, lamp:spec.lamp, middle, list, instances, near, far, caster, grid, shown: new Set(), slot: new Int32Array(list.length).fill(-1), packed: false});
+      triangles += farGeo.attributes.position.count / 3 * list.length;
+    }
+    for(const old of planted){
+      scene.remove(old);
+      for(const child of old.children) { child.dispose(); child.geometry.dispose(); }
+      old.dispose();
+      old.geometry.dispose();
+    }
+    planted=objects;
+    for(const mesh of objects) scene.add(mesh);
+    trunks=nextTrunks; crowns=nextCrowns; pondPlants=ponds; lodKinds=nextLod;
+    treeCount=trees.length; treeTriangles=triangles;
   }
+  await plant(trees);
   // How far one sees: where the haze is 99 % thick (exp(-(density d)^2) = e^-4.8), on the home page's
   // high view all of it. Tiles and far trees past it are not drawn.
   function viewRange() {
     if (world.overview || !scene.fog) return Infinity;
     return Math.round(Math.min(8000, Math.max(400, 2.2 / scene.fog.density)) / 50) * 50;
   }
+  const horizon = stream ? [stream.scene.getObjectByName('Far'),scene.getObjectByName('trees far')].filter(Boolean) : [];
+  const trimMaterial = new THREE.MeshToonMaterial({gradientMap:bands});
+  const trims=new Set();
   let tilesAt = -1;
+  const lastEye = new THREE.Vector3();
   function cullTiles(t, eye) {
-    if (t - tilesAt < .25) return;
+    // A pin or train can move the camera a kilometre between frames.
+    if (t >= tilesAt && t - tilesAt < .25 && lastEye.distanceToSquared(eye)<40*40) return;
+    if(lastEye.distanceToSquared(eye)>40*40) arrivalFrames=3;
+    lastEye.copy(eye);
     tilesAt = t;
+    stream?.update(eye,viewRange());
     const see = viewRange();
-    for (const q of tiles) q.o.visible = !Number.isFinite(see) || Math.hypot(q.c.x - eye.x, q.c.z - eye.z) - q.r < see;
+    xuanwu?.cullSigns(eye, see);
+    for (const mesh of horizon) mesh.visible = see>2600;
+    for (const plant of pondPlants) plant.visible = see>2600 || plant.boundingBox.distanceToPoint(eye)<650;
+    pendingUploads.length=0;
+    for (const q of tiles) {
+      // Lane markings and paving vanish behind the blocks long before the skyline.
+      const pavement = id==='core' && shared.cityRange?.value && see<=2600 &&
+        /^(road_city|sidewalk)$/.test(q.o.material.name);
+      const distance = Math.hypot(q.c.x-eye.x,q.c.z-eye.z)-q.r;
+      const street=stream && see<=2600 && eye.y<100;
+      const limit=pavement ? 600 : street ? see*.84 : see;
+      q.o.visible = distance < limit && q.bounds.distanceToPoint(eye)<limit;
+      if(street && q.o.visible && !q.resident) pendingUploads.push(q);
+      if (stream && q.o.material.name==='facade') {
+        const close=distance<220 && eye.y<150 && q.bounds.distanceToPoint(eye)<220;
+        if (close && (!q.fitted || q.fitted.distanceToSquared(eye)>32*32)) {
+          if (q.trim) { trims.delete(q.trim); scene.remove(q.trim); q.trim.children.forEach(o=>o.geometry.dispose()); q.trim.dispose(); }
+          q.fitted=eye.clone();
+          const started=world.arrivalCosts && performance.now();
+          q.trim=streetFronts(q.o,trimMaterial,eye);
+          if(world.arrivalCosts) world.arrivalCosts.fronts+=performance.now()-started;
+          if(q.trim) { trims.add(q.trim); scene.add(q.trim); }
+        }
+        if(q.trim) q.trim.visible=close;
+      }
+    }
+    pendingUploads.sort((a,b)=>b.bounds.distanceToPoint(eye)-a.bounds.distanceToPoint(eye));
   }
+  let packX = Infinity, packZ = Infinity;
+  // Store only unmasked distant instances at exact pin positions.
+  // Near crowns and shadow casters still follow the current camera.
+  const pinTrees = new Map();
+  const pinTreeLimit = 8 * 1024 * 1024;
+  let pinTreeBytes = 0, pinArrival = false;
   let lodAt = -1, lodX = 1e9, lodZ = 1e9, lodSee = -1;
+  function selectTrees(k, centre, see, treeRange, visit) {
+    const s2 = treeRange * treeRange;
+    const limit=(k.lamp && see<=2600 ? 650 : treeRange)+SECTOR*Math.SQRT1_2;
+    for (const sector of k.sectors.values()) {
+      const sx=sector.x-centre.x, sz=sector.z-centre.z;
+      if(sx*sx+sz*sz>limit*limit) continue;
+      for (const i of sector.indices) {
+        const tr = k.list[i], dx = tr[1] - centre.x, dz = tr[3] - centre.z;
+        const distance2 = dx * dx + dz * dz;
+        if (distance2 > s2 || (k.lamp && see<=2600 && distance2>650*650)) continue;
+        // Stable per-tree sampling through the haze. Keep the entire walkable foreground.
+        if (id === 'core' && distance2 > 650 * 650 && !k.lamp) {
+          const density = Math.max(.22, 1 - (Math.sqrt(distance2) - 650) / 2300);
+          if (((i * 2654435761) >>> 0) / 4294967296 > density) continue;
+        }
+        visit(i);
+      }
+    }
+  }
+  function rememberTrees(key, save, bytes) {
+    if (save && bytes && bytes <= pinTreeLimit) {
+      while (pinTrees.size >= 8 || pinTreeBytes + bytes > pinTreeLimit) {
+        const oldest = pinTrees.keys().next().value;
+        pinTreeBytes -= pinTrees.get(oldest).bytes;
+        pinTrees.delete(oldest);
+      }
+      pinTrees.set(key, {bytes, kinds: save});
+      pinTreeBytes += bytes;
+    }
+  }
+  // Build only the immutable far layer while the pin's scenery is in
+  // flight. Neither a cancelled visit nor a different fog range can
+  // change the active forest. Normal selection handles a cache miss.
+  function preparePinTrees([x,y,z]) {
+    const see = shared.cityRange?.value;
+    if (!stream || !see || see>2600 || y>=45 || !lodKinds.length) return;
+    const key = [x,z,see].join('/');
+    if (pinTrees.has(key)) return;
+    const save = new Map(), centre = {x,z};
+    let bytes = 0;
+    for (const k of lodKinds) {
+      const selected = [];
+      selectTrees(k, centre, see, Math.min(see,1250), i=>selected.push(i));
+      bytes += selected.length * 80;
+      if (bytes > pinTreeLimit) return;
+      const matrices = new Float32Array(selected.length*16);
+      const colours = new Float32Array(selected.length*3);
+      for (let j=0; j<selected.length; j++) {
+        const i = selected[j];
+        k.instances.matrix(i).toArray(matrices, j*16);
+        k.instances.colour(i).toArray(colours, j*3);
+      }
+      save.set(k, {ids: new Uint32Array(selected), matrices, colours});
+    }
+    rememberTrees(key, save, bytes);
+  }
   function updateTreeLod(t, centre) {
     // Every half second, or sooner after a long move (a glide or a gate) or a change in how far one sees.
     const see = viewRange();
     if (t - lodAt < .5 && Math.hypot(centre.x - lodX, centre.z - lodZ) < 40 && see === lodSee) return;
-    const moved = Math.hypot(centre.x - lodX, centre.z - lodZ) > 60 || see !== lodSee;
+    // Measure travel from the last repack. The half-second local update
+    // otherwise resets the distance before a walker can ever cover 60 m.
+    const moved = Math.hypot(centre.x - packX, centre.z - packZ) > 60 || see !== lodSee;
+    if (moved) { packX = centre.x; packZ = centre.z; }
     lodAt = t; lodX = centre.x; lodZ = centre.z; lodSee = see;
-    const nr = shared.lite?.value ? NEAR_R_LITE : NEAR_R, r2 = nr * nr;
+    const nr = shared.lite?.value ? NEAR_R_LITE :
+      id==='core' && shared.cityRange?.value ? 83 : NEAR_R, r2 = nr * nr;
     // The far stand-ins only within the haze's reach (all 330,000 were drawn, 3 M triangles at any
     // distance): repacked into the front of the buffer when the walker has moved on.
     if (moved && Number.isFinite(see)) {
-      const s2 = see * see;
+      // At walking height keep the distant skyline but stop uploading
+      // individual crowns beyond the neighbourhood.
+      const treeRange=id==='core' && see<=2600 && centre.y<80 ? Math.min(see,1250) : see;
+      const key = stream && pinArrival && centre.y < 80 && see <= 2600
+        ? [centre.x, centre.z, see].join('/') : null;
+      const cached = key && pinTrees.get(key);
+      if (world.arrivalCosts) world.arrivalCosts.treeHit = !!cached;
+      const save = key && !cached ? new Map() : null;
+      let bytes = 0;
       for (const k of lodKinds) {
         let n = 0;
         k.slot.fill(-1);
-        for (let i = 0; i < k.list.length; i++) {
-          const tr = k.list[i], dx = tr[1] - centre.x, dz = tr[3] - centre.z;
-          if (dx * dx + dz * dz > s2) continue;
-          k.far.setMatrixAt(n, k.mats[i]); if (k.far.instanceColor) k.far.setColorAt(n, k.cols[i]); k.slot[i] = n; n++;
+        const saved = cached?.kinds.get(k);
+        if (saved) {
+          k.far.instanceMatrix.array.set(saved.matrices);
+          k.far.instanceColor.array.set(saved.colours);
+          for (const i of saved.ids) k.slot[i] = n++;
+          k.far.count = n; k.packed = true; k.shown = new Set(); k.repacked = true;
+          continue;
         }
+        const selected = save ? [] : null;
+        selectTrees(k, centre, see, treeRange, i=>{
+          if (selected) selected.push(i);
+          k.far.setMatrixAt(n, k.instances.matrix(i));
+          if (k.far.instanceColor) k.far.setColorAt(n, k.instances.colour(i));
+          k.slot[i] = n++;
+        });
         k.far.count = n; k.packed = true; k.shown = new Set(); k.repacked = true;
+        // 16 matrix floats, three colour floats and one source index.
+        bytes += n * 80;
+        if (save && bytes <= pinTreeLimit) {
+          save.set(k, {ids: new Uint32Array(selected),
+            matrices: k.far.instanceMatrix.array.slice(0,n*16),
+            colours: k.far.instanceColor.array.slice(0,n*3)});
+        }
       }
+      rememberTrees(key, save, bytes);
     } else if (moved) {
       // The home page's view: every far tree again, each in its own slot.
       for (const k of lodKinds) {
         if (!k.packed) continue;
-        k.mats.forEach((mm, i) => { k.far.setMatrixAt(i, mm); if (k.far.instanceColor) k.far.setColorAt(i, k.cols[i]); });
+        k.instances.restore(k.far);
         k.far.count = k.list.length; k.packed = false; k.slot.fill(-1); k.shown = new Set(); k.repacked = true;
       }
     }
-    const c0 = Math.floor((centre.x - nr) / LOD_CELL), c1 = Math.floor((centre.x + nr) / LOD_CELL);
-    const d0 = Math.floor((centre.z - nr) / LOD_CELL), d1 = Math.floor((centre.z + nr) / LOD_CELL);
+    const outer=id==='core' && shared.cityRange?.value ? 245 : nr;
+    const c0 = Math.floor((centre.x - outer) / LOD_CELL), c1 = Math.floor((centre.x + outer) / LOD_CELL);
+    const d0 = Math.floor((centre.z - outer) / LOD_CELL), d1 = Math.floor((centre.z + outer) / LOD_CELL);
     for (const k of lodKinds) {
       const now = new Set();
-      for (let a = c0; a <= c1 && now.size < NEAR_CAP; a++) for (let b = d0; b <= d1 && now.size < NEAR_CAP; b++) {
+      let n=0, mid=0;
+      for (let a = c0; a <= c1; a++) for (let b = d0; b <= d1; b++) {
         for (const i of k.grid.get(`${a},${b}`) || []) {
           const tr = k.list[i], dx = tr[1] - centre.x, dz = tr[3] - centre.z;
-          if (dx * dx + dz * dz < r2) { now.add(i); if (now.size >= NEAR_CAP) break; }
+          const d2=dx*dx+dz*dz;
+          if (d2<r2 && n<NEAR_CAP) {
+            if (stream) { k.close.indices[n] = i; k.caster.setMatrixAt(n, k.instances.matrix(i)); }
+            else { k.near.setMatrixAt(n,k.instances.matrix(i)); k.near.setColorAt(n,k.instances.colour(i)); }
+            n++; now.add(i);
+          } else if (k.middle && d2<outer*outer && mid<NEAR_CAP) {
+            if (stream) k.avenue.indices[mid] = i;
+            else { k.middle.setMatrixAt(mid,k.instances.matrix(i)); k.middle.setColorAt(mid,k.instances.colour(i)); }
+            mid++; now.add(i);
+          }
         }
       }
       // A tree drawn near is hidden among the far ones (at its slot when the far ones are repacked).
       // Only the slots that changed go to the GPU, unless the far ones were repacked (then their first count).
       const slot = (i) => (k.packed ? k.slot[i] : i), farM = k.far.instanceMatrix, changed = [];
-      for (const i of k.shown) if (!now.has(i) && slot(i) >= 0) { k.far.setMatrixAt(slot(i), k.mats[i]); changed.push(slot(i)); }
+      for (const i of k.shown) if (!now.has(i) && slot(i) >= 0) { k.far.setMatrixAt(slot(i), k.instances.matrix(i)); changed.push(slot(i)); }
       for (const i of now) if (!k.shown.has(i) && slot(i) >= 0) { k.far.setMatrixAt(slot(i), ZERO); changed.push(slot(i)); }
-      let n = 0;
-      for (const i of now) { k.near.setMatrixAt(n, k.mats[i]); k.near.setColorAt(n, k.cols[i]); n++; }
-      k.near.count = n; k.caster.count = n;
-      uploadInstances(k.near, n);
+      k.caster.count = n;
+      k.caster.visible = n > 0;
+      if (stream) {
+        k.close.count = n;
+        if (k.avenue) k.avenue.count = mid;
+        uploadInstances(k.caster);
+      } else {
+        if(k.middle) { k.middle.count=mid; uploadInstances(k.middle,mid); }
+        k.near.count = n;
+        uploadInstances(k.near, n);
+      }
       if (k.repacked) { uploadInstances(k.far, k.far.count); k.repacked = false; }
       else if (changed.length) {
         farM.clearUpdateRanges();
@@ -912,20 +1280,43 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   const NIGHT_FOG = new THREE.Color(.07, .085, .15);
   const LIGHT = id === 'core' ? {sun: 1.35, sky: .7} : {sun: 1, sky: 1};
   const sky = createSkyDome(scene, skyShared).dome;
+  if(stream){
+    // Leave the clear depth for the sky, including over distant geometry
+    // beyond the dome radius. Transparent weather still draws afterwards.
+    sky.renderOrder=100;
+    sky.material.defines.SKY_AT_FAR_PLANE=1;
+  }
   // Softer than the atlas: at true scale the pale granite and paving fill the frame and glare.
   const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x6d8a4a, 1.1), sun = new THREE.DirectionalLight(0xffe7b8, 2.0);
   scene.add(hemi, sun, sun.target);
   // A shadow box that follows the traveller: 240 m across, so a building's long evening shadow
   // stays in view. Its centre snaps to whole shadow texels or the shadow edges crawl as you walk.
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  let lastShadow = -1;
+  const lastFocus = new THREE.Vector3();
+  // Keep the street shadow centred on the walker. Match Balanced's
+  // 1024 map and narrow the box so each texel still covers 12 cm.
+  let shadowSize = 0;
+  function fitShadow(street) {
+    const size = street ? 1024 : 2048;
+    if (size === shadowSize) return;
+    shadowSize = size;
+    const radius = size * SHADOW_TEXEL * .5;
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    sun.shadow.mapSize.set(size,size);
+    Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.needsUpdate = true;
+  }
   // The sun stands 600 m from the visitor along its rays (below); 300 m past them is deep enough for
   // anything that can shade the ground in view. To 1,600 m the shadow pass also drew the hills and
   // lake tiles a kilometre behind (12 Dec: 2.1 M shadow triangles at Xinjiekou, 14 ms a frame).
-  Object.assign(sun.shadow.camera, {left: -120, right: 120, top: 120, bottom: -120, near: 10, far: 900});
+  Object.assign(sun.shadow.camera, {near: 10, far: 900});
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   const SHADOW_TEXEL = 240 / 2048, lightRight = new THREE.Vector3(), lightUp = new THREE.Vector3(), focus = new THREE.Vector3();
+  fitShadow(id==='core' && shared.cityRange?.value>0);
   const worldRain = rain.clone(), worldSnow = snow.clone();
   scene.add(worldRain, worldSnow);
 
@@ -952,12 +1343,13 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     const c = cellOf(x, z);
     return c >= 0 && heights[c] !== walk.noWalk && (heights[c] & 1) ? heights[c] / 100 + cellZ : null;
   }
-  const hasRoads = heights.some(h => h !== walk.noWalk && (h & 1));
+  const hasRoads = !!local || heights.some(h => h !== walk.noWalk && (h & 1));
   function waterAt(x, z) {
     if (!waterHeights) return null;
     const c = cellOf(x, z);
-    if (c < 0 || waterHeights[c] === walk.noWalk) return null;
-    return waterHeights[c] / 100 + cellZ;
+    if (c < 0) return null;
+    const h = waterHeights.get(c);
+    return h === walk.noWalk ? null : h / 100 + cellZ;
   }
   // The nearest point (a spiral of rings) where test(x, z) holds, within r metres; null if none.
   function nearest(test, x, z, r) {
@@ -984,25 +1376,30 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       if (fi < -.5 || fj < -.5 || fi >= g.nx - .5 || fj >= g.ny - .5) continue;
       const i = Math.floor(fi), j = Math.floor(fj), a = fi - i, b = fj - j;
       if (i < 0 || j < 0 || i + 1 >= g.nx || j + 1 >= g.ny) return null;
-      const q = [heights[g.offset + j * g.nx + i], heights[g.offset + j * g.nx + i + 1],
-        heights[g.offset + (j + 1) * g.nx + i], heights[g.offset + (j + 1) * g.nx + i + 1]];
-      if (q.includes(walk.noWalk)) return null;
+      // Every passing vehicle samples the ground too. Keep the four
+      // corners in locals instead of allocating arrays for each sample.
+      const base = g.offset + j * g.nx + i, next = base + g.nx;
+      const q00 = heights[base], q10 = heights[base + 1], q01 = heights[next], q11 = heights[next + 1];
+      if (q00 === walk.noWalk || q10 === walk.noWalk || q01 === walk.noWalk || q11 === walk.noWalk) return null;
       // Within an ordinary step only: a grid's taller step (Purple Mountain's 1.6 m terraces) read
       // between would float the traveller beside a wall.
-      const [h00, h10, h01, h11] = q.map((h) => h / 100 + (g.zOff || 0));
-      if ([h00, h10, h01, h11].some((h) => Math.abs(h - h0) >= STEP_UP)) return null;
+      const off = g.zOff || 0;
+      const h00 = q00 / 100 + off, h10 = q10 / 100 + off, h01 = q01 / 100 + off, h11 = q11 / 100 + off;
+      if (Math.abs(h00 - h0) >= STEP_UP || Math.abs(h10 - h0) >= STEP_UP ||
+          Math.abs(h01 - h0) >= STEP_UP || Math.abs(h11 - h0) >= STEP_UP) return null;
       return (h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b;
     }
     return null;
   }
+  const stepOffsets = [.7, 0, -.7, 0, 0, .7, 0, -.7];
   function surface(x, z) {
     const h0 = heightAt(x, z);
     if (h0 === null) return null;
     const smooth = between(x, z, h0);
     if (smooth !== null) return smooth;
-    let sum = 0, n = 0;
-    for (const [dx, dz] of [[0, 0], [.7, 0], [-.7, 0], [0, .7], [0, -.7]]) {
-      const h = heightAt(x + dx, z + dz);
+    let sum = h0, n = 1;
+    for (let i = 0; i < stepOffsets.length; i += 2) {
+      const h = heightAt(x + stepOffsets[i], z + stepOffsets[i + 1]);
       if (h !== null && Math.abs(h - h0) < STEP_UP) { sum += h; n++; }
     }
     return sum / n;
@@ -1016,6 +1413,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     return STEP_UP;
   }
   function canStep(from, x, z) {
+    if (stream && !stream.ready(x,z)) return false;
     const h0 = heightAt(from.x, from.z), h1 = heightAt(x, z);
     return h1 !== null && (h0 === null || Math.abs(h1 - h0) <= stepAt(x, z));
   }
@@ -1041,7 +1439,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   const dummy = new THREE.Object3D();
   // Falling cherry petals round the walker wherever cherries grow (Jiming Road, Taicheng).
   const cherries = trees.filter(t => t[0] === 'cherry').map(t => new THREE.Vector2(t[1], t[3]));
-  const petals = cherries.length ? (() => {
+  const petals = (local || cherries.length) ? (() => {
     const g = new THREE.PlaneGeometry(.07, .05);
     const m = new THREE.MeshToonMaterial({color: 0xf6c3cf, gradientMap: bands, side: THREE.DoubleSide});
     const mesh = new THREE.InstancedMesh(g, m, 700); mesh.frustumCulled = false; scene.add(mesh);
@@ -1101,12 +1499,21 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   const traveller = createTraveller(bands), magpie = createMagpie(bands), glider = createGlider(bands);
   traveller.root.add(glider); glider.visible = false;
   // Xuanwu Lake: its carp, a jumping culter and the name boards at its gates and islands.
-  const xuanwu = id === 'core' && waterHeights ? createXuanwuLife(scene, {waterAt, heightAt, nearest, shared}) : null;
+  let xuanwu = !local && id === 'core' && waterHeights ? createXuanwuLife(scene, {waterAt, heightAt, nearest, shared}) : null;
   // The Mausoleum's inscriptions on their boards (src/inscriptions.js).
   const inscriptions = addInscriptions(scene, id);
   scene.add(traveller.root, magpie.root);
   traveller.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   const body = new THREE.Vector3(), lastBody = new THREE.Vector3();
+  let viewTime = 0, placed = false;
+  // Ease toward a live target over a fixed duration. Dividing by the remaining
+  // weight keeps a second toggle continuous, even while the player is moving.
+  function moveEye(camera, target, dt) {
+    const next = Math.max(0, viewTime - dt);
+    const weight = t => THREE.MathUtils.smoothstep(t, 0, .24);
+    camera.position.lerp(target, next ? 1 - weight(next) / weight(viewTime) : 1);
+    viewTime = next;
+  }
   let heading = 0, speed = 0, seated = null, glide = null, view = 'third', mode = 'walk', ride = null;
   // Walking's eased speed and turn (world.walk), and the way the visitor last walked (easing out goes on along it).
   let walkV = 0, turnV = 0;
@@ -1278,7 +1685,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       const h = surface(body.x, body.z);
       if (h !== null) body.y = THREE.MathUtils.damp(body.y, h, 14, dt);
     } else {
-      const w = waterAt(nx, nz);
+      const w = stream && !stream.ready(nx,nz) ? null : waterAt(nx, nz);
       if (w !== null) { body.x = nx; body.z = nz; moved = true; body.y = w; } else vspeed *= -.2;
     }
     return moved && Math.abs(vspeed) > .2;
@@ -1375,9 +1782,17 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     return new THREE.CatmullRomCurve3(pts, false, 'centripetal');
   }
 
+  // A train can cover several cells before the street camera returns.
+  // Request the exit while en route. Normal streaming retries a failed fetch.
+  function prefetchExit(spot) {
+    if (stream && spot) stream.ensure([spot[0],0,spot[1]],400).catch(e=>console.warn('Exit scenery',e));
+  }
   const world = {
+    cullTrees: true, treeBatchLimit: 144, cullFronts:true,
+    stream,
     id, meta, scene, sky, seats, staticTriangles, treeTriangles, traveller, bands,   // bands: the toon shading steps, shared with what is added at runtime
     overview: false,     // set while this world is the home page's aerial view
+    preparePinTrees,
     spawn(name = 'axis') {
       // A place can land at a point of its own, {at: [x, z], look: [x, z]} in this world's frame (src/nanjing.js
       // WORLDS): the city world holds landmarks its exported spawns do not name (Yuejiang Tower, Mochou Lake).
@@ -1403,9 +1818,17 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     get view() { return view; },
     get gliding() { return !!glide; },
     get seated() { return seated; },
-    toggleView() { view = view === 'third' ? 'first' : 'third'; return view; },
+    toggleView() {
+      view = view === 'third' ? 'first' : 'third';
+      viewTime = vehicle==='walk' && !glide && !ride && !transit?.busRide && !transit?.metroRide &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches ? .24 : 0;
+      return view;
+    },
     // Stand at a spawn facing its look point; the caller has already set the camera's rotation.
     placeAt(s) {
+      pinArrival = true;
+      placed = true;
+      viewTime = 0;
       body.fromArray(s.feet); lastBody.copy(body); heading = Math.atan2(s.look[0] - s.feet[0], s.look[2] - s.feet[2]);
       seated = null; glide = null; mode = 'walk'; walkV = 0; turnV = 0;
       // Arriving anywhere is on foot: a boat kept from before hovered over the new place's ground
@@ -1414,6 +1837,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     },
     // from: glide from where the traveller stands (a moon gate) instead of the arrival approach.
     startGlide(s, {from = null, seconds = from ? 18 : 15} = {}) {
+      if (from) prefetchExit([s.feet[0],s.feet[2]]);
       const start = from ? body.clone() : null;
       world.placeAt(s);
       const curve = glideCurve(body.clone(), s.look, start);
@@ -1439,7 +1863,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       return null;
     },
     get riding() { return !!ride; },
-    transit,
+    get transit(){return transit;},
     // Bus and metro (src/transit.js): what is near, and the rides. Messages come back through
     // the callbacks for the toast.
     nearestTransit(radius = 6) { return transit?.nearest(body.x, body.z, radius) || null; },
@@ -1459,6 +1883,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     },
     // Stay aboard until a chosen stop, then off onto its pavement.
     rideTo(dest, off) {
+      prefetchExit(dest.spot);
       transit.setDestination(dest, stop => {
         body.set(stop.spot[0], heightAt(stop.spot[0], stop.spot[1]) ?? body.y, stop.spot[1]);
         mode = 'walk'; off(stop);
@@ -1467,6 +1892,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
     rideMetro(line, from, to, {onStation, arrive} = {}) {
       if (glide || ride) return null;
       world.setVehicle('walk'); seated = null; mode = 'sit';
+      prefetchExit(transit.entrances.find(e=>e.line===line && e.stop===to)?.spot);
       return transit.rideMetro(line, from, to, {onStation, arrive: e => {
         // Out of the entrance's open end, onto the pavement in front of it.
         const r = e.line.route, k = Math.round(THREE.MathUtils.clamp(e.stop.s / 2, 0, r.n - 1)), h = r.hs[k];
@@ -1655,6 +2081,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
         camera.rotation.z = 0;
         return;
       }
+      if (vehicle!=='walk' || ride || transit?.busRide || transit?.metroRide) viewTime=0;
       if (transit?.metroCamera(camera, dt, view)) return;
       if (transit?.busRide && view === 'third') {
         // On the bus: behind and above its roof, looking along the street.
@@ -1687,7 +2114,10 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
         return;
       }
       if (view === 'first') {
-        camera.position.copy(body).add(new THREE.Vector3(0, sitting ? SIT_EYE : EYE, 0));
+        const target = body.clone();
+        target.y += sitting ? SIT_EYE : EYE;
+        if(viewTime) moveEye(camera,target,dt);
+        else camera.position.copy(target);
         return;
       }
       camera.getWorldDirection(camDir);
@@ -1696,10 +2126,18 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       if (!flyingNow) clearOfTrunks(eye, body);
       const g = surface(eye.x, eye.z);
       if (g !== null) eye.y = Math.max(eye.y, g + .45);
-      camera.position.lerp(eye, 1 - Math.exp(-dt * 18));
+      if(viewTime) moveEye(camera,eye,dt);
+      else camera.position.lerp(eye, 1 - Math.exp(-dt * 18));
       if (rumble > 0) camera.position.y += Math.sin(performance.now() * .09) * .025 * rumble;
     },
     frame(dt, t, weather, direction, camera) {
+      // A teleport used to ease the chase camera through every intervening
+      // block. Settle it before culling and fitting shops at the new stop.
+      if(placed){
+        placed=false;
+        if(!glide && !world.overview && camera.position.distanceToSquared(body)>40*40)
+          world.placeCamera(camera,1);
+      }
       if (glide) {
         glide.t += dt;
         const k = Math.min(glide.t / glide.seconds, 1), e = k * k * (3 - 2 * k) * .25 + k * .75;
@@ -1715,7 +2153,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       lastBody.copy(body);
       traveller.root.position.copy(body);
       traveller.root.rotation.y = heading;
-      traveller.root.visible = (view === 'third' || !!glide) && !transit?.busRide && !transit?.metroRide && vehicle !== 'car';
+      traveller.root.visible = ((view === 'third' && (!viewTime || camera.position.distanceToSquared(body)>4)) || !!glide) && !transit?.busRide && !transit?.metroRide && vehicle !== 'car';
       glider.visible = mode === 'glide';
       traveller.update(dt, mode === 'glide' ? 0 : speed, vehicle === 'bike' && mode !== 'glide' ? 'bike' : vehicle === 'boat' ? 'sit' : mode, t);
       // Lean into a turn on the bike; a boat bobs.
@@ -1740,6 +2178,14 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       const r = focus.dot(lightRight), u = focus.dot(lightUp);
       focus.addScaledVector(lightRight, Math.round(r / SHADOW_TEXEL) * SHADOW_TEXEL - r).addScaledVector(lightUp, Math.round(u / SHADOW_TEXEL) * SHADOW_TEXEL - u);
       sun.position.copy(focus).addScaledVector(direction, 600); sun.target.position.copy(focus);
+      if (id==='core') {
+        fitShadow(shared.cityRange?.value>0 && !world.overview && !glide && mode!=='glide');
+        sun.shadow.autoUpdate = !shared.cityRange?.value || world.overview || !!glide;
+        if (sun.shadow.autoUpdate || t-lastShadow>=.065 || t<lastShadow || lastFocus.distanceToSquared(focus)>1) {
+          sun.shadow.needsUpdate=true;
+          lastShadow=t; lastFocus.copy(focus);
+        }
+      }
       // At night the directional light is the moon: faint and blue.
       const night = weather.night || 0;
       // Under a rain or snow sky the light is diffuse: the sun's shadows fade to a faint trace.
@@ -1754,6 +2200,13 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       const haze = meta.fog ?? .0011;
       // From the home page's height the street haze would bury the city: a fifth of it up there.
       scene.fog.density = (world.overview ? haze * .2 : mode === 'glide' ? haze * .45 : haze) + weather.storm * .004 + weather.snow * .003;
+      // At street level the city was drawing tiles 8 km down a street.
+      // Keep the open horizon from summits, on the approach and in flight.
+      const range = shared.cityRange?.value;
+      if (id==='core' && range && !world.overview && !glide && mode!=='glide') {
+        const hill = THREE.MathUtils.smoothstep(body.y,45,140);
+        scene.fog.density = Math.max(scene.fog.density, (2.2/range)*(1-hill));
+      }
       // Light quality: the haze closes in to 1.8 km, so what is not drawn past it is not missed.
       if (shared.lite?.value && !world.overview) scene.fog.density = Math.max(scene.fog.density, 2.2 / 1800);
       // In the metro carriage: the tunnel's own dark, whatever the weather above.
@@ -1764,8 +2217,17 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       worldRain.visible = weather.storm > .02; worldSnow.visible = weather.snow > .02;
       updatePigeons(t, dt, !!seated);
       updatePetals(t, dt, body);
+      const costs=world.arrivalCosts;
+      const treeStart=costs && performance.now();
       updateTreeLod(t, glide || mode === 'glide' ? camera.position : body);
+      pinArrival = false;
+      const tileStart=costs && performance.now();
       cullTiles(t, camera.position);
+      if(costs){
+        costs.trees=tileStart-treeStart;
+        costs.tiles=performance.now()-tileStart;
+      }
+      if(stream) prepareTurn();
       updateTraffic(dt);
       // A metro train passing under the walker shakes the view a little.
       if (transit && !glide && mode !== 'glide' && !transit.metroRide) rumble = Math.max(rumble, transit.rumbleAt(body.x, body.z) * .6);
@@ -1785,9 +2247,30 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       }
     },
     stats() {
-      return {id, staticTriangles, treeTriangles, trees: trees.length, uprooted, walkCells: walk.walkableCells, seats: seats.length,
+      return {id, staticTriangles, treeTriangles, trees: treeCount, uprooted, walkCells: walk.walkableCells, seats: seats.length,
         seated: !!seated, gliding: !!glide, view, mode, body: body.toArray().map(v => +v.toFixed(2)), materials: cache.size};
     },
   };
+  if(local) {
+    // All coordinates stay in the same frame and collision storage. Avoid
+    // resetting the body or re-entering the world at the handover.
+    let pending;
+    world.landingId=landingId;
+    world.expand=()=>pending ||= (async()=>{
+      const [grid,forest]=await Promise.all([stream.read('walk'),readTrees(),
+        stream.ensure(body.toArray(),300),addSkyline()]);
+      heights.set(new Int16Array(heightsFromDelta(grid)));
+      transit=await loadLines();
+      if(waterHeights) xuanwu=createXuanwuLife(scene,{waterAt,heightAt,nearest,shared});
+      await plant(forest,true);
+      pinTrees.clear(); pinTreeBytes = 0;
+      cherries.length=0;
+      for(const t of forest) if(t[0]==='cherry') cherries.push(new THREE.Vector2(t[1],t[3]));
+      horizon.push(...[stream.scene.getObjectByName('Far'),scene.getObjectByName('trees far')].filter(Boolean));
+      world.treeTriangles=treeTriangles;
+      lodSee=-1; tilesAt=-1;
+      world.expanded=true;
+    })().catch(e=>{pending=null;throw e;});
+  }
   return world;
 }

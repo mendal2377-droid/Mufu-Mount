@@ -29,7 +29,8 @@ const BOARDS = [
 function boardTexture(en, zh, line) {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 420;
-  const g = c.getContext('2d');
+  // Painted once, then read by WebGL on first approach to the lake.
+  const g = c.getContext('2d', {willReadFrequently: true});
   g.fillStyle = '#5b3a26'; g.fillRect(0, 0, c.width, c.height);
   g.fillStyle = '#f3ead6'; g.fillRect(18, 18, c.width - 36, c.height - 36);
   g.strokeStyle = '#8a5a3a'; g.lineWidth = 6; g.strokeRect(34, 34, c.width - 68, c.height - 68);
@@ -84,7 +85,7 @@ export function createXuanwuLife(scene, {waterAt, heightAt, nearest, shared}) {
 
   // Name boards: a board on two posts, readable from both sides, on walkable ground near each place.
   const post = new THREE.MeshToonMaterial({color: 0x5b3a26});
-  const boards = [];
+  const boards = [], signs = [];
   for (const [en, zh, line, x, n, tx, tn] of BOARDS) {
     const at = nearest(heightAt, tx, -tn, 60);
     if (!at) continue;
@@ -106,6 +107,7 @@ export function createXuanwuLife(scene, {waterAt, heightAt, nearest, shared}) {
     g.rotation.y = Math.atan2(x - at[0], -n - at[1]) + (en.endsWith('Gate') ? 0 : Math.PI);
     root.add(g);
     boards.push({en, at});
+    signs.push(g);
   }
 
   // Carp: schools of dark backs gliding just under the water, wandering inside the lake.
@@ -133,6 +135,12 @@ export function createXuanwuLife(scene, {waterAt, heightAt, nearest, shared}) {
 
   return {
     boards,
+    // These stand outside the tile meshes. Keep their full-resolution maps
+    // off the GPU until their patch of shore is within the city haze.
+    cullSigns(eye, range) {
+      const limit = (range + 45) ** 2; // include movement between tile checks
+      for (const sign of signs) sign.visible = sign.position.distanceToSquared(eye) <= limit;
+    },
     update(dt, t, body, vehicle) {
       const season = ((shared.season?.value ?? 1) % 4 + 4) % 4;
       const winter = Math.max(0, 1 - Math.abs(season - 3) * 1.5);

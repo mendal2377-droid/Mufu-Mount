@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {CALM} from './world-traffic.js';
-import {uploadInstances} from './instance-upload.js';
+import {showInstances} from './instance-upload.js';
 
 // Boats out on Xuanwu Lake (item 44, step 4, slice 2; design/STREET-LIFE-PLAN.md). The park's map
 // lists pleasure boats, kayaks, paddleboards, dragon boats and rowing boats, kayaks from 9:00 to 17:00
@@ -91,7 +91,7 @@ export function createXuanwuBoats({world}) {
   let lastT = null;
   const boats = {
     spots: spots.length, get fleet() { return fleet; }, stats: {boats: 0},
-    update(t, hour) {
+    update(t, hour, eye) {
       const want = boatsOut(hour);
       while (fleet.length < want) fleet.push(boatOf(fleet.length));
       fleet.length = Math.min(fleet.length, want);
@@ -110,6 +110,7 @@ export function createXuanwuBoats({world}) {
         if (water(nx, nz) != null) { b.x = nx; b.z = nz; } else b.yaw += Math.PI * dt;
         const y = water(b.x, b.z);
         if (y == null) continue;
+        if (eye && eye.y<100 && (eye.x-b.x)**2+(eye.z-b.z)**2>1100**2) continue;
         const k = kinds[b.kind];
         if (k.n >= CAPK) continue;
         e.set(Math.sin(t * 1.1 + b.i) * .02, b.yaw, Math.sin(t * 1.3 + b.i * 2) * .03); q.setFromEuler(e);
@@ -120,7 +121,10 @@ export function createXuanwuBoats({world}) {
         k.n++;
       }
       let n = 0;
-      for (const k of Object.values(kinds)) { for (const m of k.meshes) { m.count = k.n; uploadInstances(m); } n += k.n; }
+      for (const k of Object.values(kinds)) {
+        for (const m of k.meshes) showInstances(m, k.n);
+        n += k.n;
+      }
       boats.stats = {boats: n, out: want};
     },
   };

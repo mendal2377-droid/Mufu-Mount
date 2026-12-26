@@ -23,9 +23,9 @@ import { createMeadow } from "./meadow.js";
 import { createCameraFeel } from "./camera-feel.js";
 import { createCinematic, wholeCircuit } from "./tour.js";
 import { createPlan, planPose } from "./plan.js";
-import { createBirdKite, createGroundSampler } from "./kite.js";
+import { createKiteModel, createBirdKite, createGroundSampler } from "./kite.js";
 import { createNanjing } from "./nanjing.js";
-import "./style.css";
+
 
 const $ = (s) => document.querySelector(s),
   canvas = $("#world");
@@ -136,6 +136,7 @@ const sunDirection = new THREE.Vector3(-0.8, 0.55, -0.6).normalize();
 const clockSun = new THREE.Vector3();
 const u = {
   time: { value: 0 },
+  cityRange: { value: 0 },
   lite: { value: 0 },        // 1 on the Light quality: the worlds draw less (src/landmark-world.js)
   dawn: { value: 0 },
   sunset: { value: 0 },
@@ -582,6 +583,7 @@ function applyQuality(name, announce = false) {
   if (!TIERS[name]) return;
   state.quality = name;
   u.lite.value = name === "lite" ? 1 : 0;
+  u.cityRange.value = {cinematic:0, balanced:2400, smooth:2100, lite:1800}[name];
   const hadShadows = renderer.shadowMap.enabled;
   const tier = postfx.setTier(name);
   renderer.shadowMap.enabled = tier.shadow > 0;
@@ -620,12 +622,14 @@ function applyQuality(name, announce = false) {
     );
 }
 
-async function load() {
+export async function load(entry) {
   try {
     renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: false,
-      preserveDrawingBuffer: true,
+      // Both postcard paths render immediately before reading the canvas.
+      // Let the compositor release the presented frame between animation ticks.
+      preserveDrawingBuffer: false,
       powerPreference: "high-performance",
     });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -684,131 +688,146 @@ async function load() {
     orbit.minDistance = 200;
     orbit.maxPolarAngle = Math.PI * 0.47;
 
-    progress(10, "Finding the trails");
-    let memoryData;
-    [world, routes, memoryData] = await Promise.all([
-      fetch("/world/scene.json").then(checkJSON),
-      fetch("/world/routes.json").then(checkJSON),
-      fetch("/memories/memories.json")
-        .then(checkJSON)
-        .catch(() => ({ memories: [] })),
-    ]);
-    const response = await fetch("/world/geometry.bin");
-    if (!response.ok) throw Error("The landscape could not be downloaded.");
-    const reader = response.body.getReader(),
-      chunks = [];
-    let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      size += value.length;
-      progress(
-        Math.min(78, 15 + (size / 20543220) * 63),
-        "Bringing the landscape into view",
-      );
-    }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    chunks.forEach((c) => {
-      bytes.set(c, offset);
-      offset += c.length;
-    });
-    const buffer = bytes.buffer;
-    geometryBytes = size;
-    let railsRemoved = 0;
-    for (const rec of world.meshes) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute(
-        "position",
-        new THREE.BufferAttribute(
-          new Float32Array(buffer, rec.positions.offset, rec.positions.count),
-          3,
-        ),
-      );
-      g.setAttribute(
-        "normal",
-        new THREE.BufferAttribute(
-          new Float32Array(buffer, rec.normals.offset, rec.normals.count),
-          3,
-        ),
-      );
-      g.setIndex(
-        new THREE.BufferAttribute(
-          new Uint32Array(buffer, rec.indices.offset, rec.indices.count),
-          1,
-        ),
-      );
-      g.computeBoundingSphere();
-      const mesh = new THREE.Mesh(g, material(rec.name, rec.color));
-      mesh.name = rec.name;
-      mesh.receiveShadow = true;
-      // Only compact built objects — railings, pavilions, planters, fixtures —
-      // are worth a second pass. Terrain and road slabs are large, nearly flat
-      // and would double the cost of every frame for almost no shadow.
-      const radius = g.boundingSphere?.radius ?? Infinity;
-      mesh.castShadow =
-        radius < 55 && !/floor|grass|asphalt|promenade|avenue|lane|stripe/i.test(rec.name);
-      railsRemoved += carveOpenings(mesh);
-      scene.add(mesh);
-    }
-    if (railsRemoved) console.info(`Mufu: opened ${railsRemoved} rail triangles`);
-    await buildTrees(world.trees);
-    createSky();
+    const kiteModel = createKiteModel(camera, scene);
     createParticles();
+    // Only the detailed walk needs the route grids, river, photographs and forest.
+    // Keep the shared camera in the active city while the walk is downloading.
+    let walkLoad;
+    async function prepareWalk() {
+      progress(10, "Finding the trails");
+      let memoryData;
+      [world, routes, memoryData] = await Promise.all([
+        fetch("/world/scene.json").then(checkJSON),
+        fetch("/world/routes.json").then(checkJSON),
+        fetch("/memories/memories.json")
+          .then(checkJSON)
+          .catch(() => ({ memories: [] })),
+      ]);
+      const response = await fetch("/world/geometry.bin");
+      if (!response.ok) throw Error("The landscape could not be downloaded.");
+      const reader = response.body.getReader(),
+        chunks = [];
+      let size = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        size += value.length;
+        progress(
+          Math.min(78, 15 + (size / 20543220) * 63),
+          "Bringing the landscape into view",
+        );
+      }
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      chunks.forEach((c) => {
+        bytes.set(c, offset);
+        offset += c.length;
+      });
+      const buffer = bytes.buffer;
+      geometryBytes = size;
+      let railsRemoved = 0;
+      for (const rec of world.meshes) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute(
+          "position",
+          new THREE.BufferAttribute(
+            new Float32Array(buffer, rec.positions.offset, rec.positions.count),
+            3,
+          ),
+        );
+        g.setAttribute(
+          "normal",
+          new THREE.BufferAttribute(
+            new Float32Array(buffer, rec.normals.offset, rec.normals.count),
+            3,
+          ),
+        );
+        g.setIndex(
+          new THREE.BufferAttribute(
+            new Uint32Array(buffer, rec.indices.offset, rec.indices.count),
+            1,
+          ),
+        );
+        g.computeBoundingSphere();
+        const mesh = new THREE.Mesh(g, material(rec.name, rec.color));
+        mesh.name = rec.name;
+        mesh.receiveShadow = true;
+        // Only compact built objects — railings, pavilions, planters, fixtures —
+        // are worth a second pass. Terrain and road slabs are large, nearly flat
+        // and would double the cost of every frame for almost no shadow.
+        const radius = g.boundingSphere?.radius ?? Infinity;
+        mesh.castShadow =
+          radius < 55 && !/floor|grass|asphalt|promenade|avenue|lane|stripe/i.test(rec.name);
+        railsRemoved += carveOpenings(mesh);
+        scene.add(mesh);
+      }
+      if (railsRemoved) console.info(`Mufu: opened ${railsRemoved} rail triangles`);
+      await buildTrees(world.trees);
+      createSky();
 
-    progress(86, "Letting the grass back in");
-    const groundHeight = createGroundSampler(scene);
-    kite = createBirdKite(camera, scene, u, routes, groundHeight);
-    meadow = await createMeadow(scene, routes, u, renderer.capabilities.getMaxAnisotropy?.() || 4);
-    undergrowth = createUndergrowth(scene, routes, u, 1400, groundHeight, forest.atlas, meadow.atlas);
-    motes = createMotes(scene, u);
-    leaves = createFallingLeaves(scene, u);
+      progress(86, "Letting the grass back in");
+      const groundHeight = createGroundSampler(scene);
+      kite = createBirdKite(camera, kiteModel, u, routes, groundHeight);
+      meadow = await createMeadow(scene, routes, u, renderer.capabilities.getMaxAnisotropy?.() || 4);
+      undergrowth = createUndergrowth(scene, routes, u, 1400, groundHeight, forest.atlas, meadow.atlas);
+      motes = createMotes(scene, u);
+      leaves = createFallingLeaves(scene, u);
 
-    progress(92, "Hanging twenty mornings on the path");
-    memories = createMemories(scene, memoryData, {
-      found: foundMemories,
-      anisotropy: renderer.capabilities.getMaxAnisotropy?.() || 4,
+      progress(92, "Hanging twenty mornings on the path");
+      memories = createMemories(scene, memoryData, {
+        found: foundMemories,
+        anisotropy: renderer.capabilities.getMaxAnisotropy?.() || 4,
+      });
+      memoryWalk = createMemoryWalk(memories, routes);
+      buildMemoryStrip();
+
+      cinematic = createCinematic(routes);
+
+      const accessPoints = places.map((p) => ({
+        name: p.name,
+        position: closestRoute(world.bookmarks[p.bookmark].position, routes).position,
+      }));
+      accessPoints.push({ name: "River & beacon", position: riverLife.watchView().position.toArray() });
+      plan = createPlan({
+        container: $("#access-points"), list: $("#plan-destinations"), points: accessPoints,
+        onEnter: (index) => {
+          start(index < places.length ? index : 3);
+          if (index === places.length) $("#river-watch").click();
+        },
+      });
+    }
+    const loadWalk = () => walkLoad ??= prepareWalk().catch(error => {
+      walkLoad = null;
+      throw error;
     });
-    memoryWalk = createMemoryWalk(memories, routes);
-    buildMemoryStrip();
-
-    cinematic = createCinematic(routes);
-
+    function openWalk(destination) {
+      city.leave();
+      state.overview = false;
+      goTo(0, false);
+      showPlan();
+      if (destination != null) goTo(destination);
+    }
     postfx = createPostFX(renderer, scene, camera, pickInitialQuality());
     applyQuality(postfx.tier);
 
     progress(97, "Your quiet place is ready");
-    goTo(0, false);
     setWeather("morning");
     state.ready = true;
-    updateNotes();
-    progress(100, "Ready");
-    const accessPoints = places.map((p) => ({
-      name: p.name,
-      position: closestRoute(world.bookmarks[p.bookmark].position, routes).position,
-    }));
-    accessPoints.push({ name: "River & beacon", position: riverLife.watchView().position.toArray() });
-    plan = createPlan({
-      container: $("#access-points"), list: $("#plan-destinations"), points: accessPoints,
-      onEnter: (index) => {
-        start(index < places.length ? index : 3);
-        if (index === places.length) $("#river-watch").click();
-      },
-    });
-    showPlan();
-    city = await createNanjing({camera,orbit,controls,postfx,state,shared:u,baseScene:scene,kite,keys,
-      reset:()=>{stopWalks();feel.unapply();feel.reset();drag=null;keys.clear();},onMufu:showPlan,onWeather:setWeather,toast,
+
+    city = await createNanjing({entry,camera,orbit,controls,postfx,state,shared:u,baseScene:scene,kite:kiteModel,keys,
+      reset:()=>{stopWalks();feel.unapply();feel.reset();drag=null;keys.clear();},loadWalk,onMufu:openWalk,onWeather:setWeather,toast,
       rain:rainLines,snow:particles,audio,soundButton:$("#sound")});
     city.game.noteMufu(foundMemories.length);
     city.showPlan();
+    entry.resume();
     animate();
     window.__mufu = {
       state,
       weather,
       u,   // the shared uniforms (season, wet, cover...), for the browser checks
       places,
-      routes,
+      get routes() { return routes; },
       camera,
       renderer,
       scene,
@@ -817,7 +836,7 @@ async function load() {
       goTo,
       showPlan,
       toggleKite,
-      kite,
+      get kite() { return kite; },
       setWeather,
       setClock,
       startTour,
@@ -829,29 +848,32 @@ async function load() {
       },
       setQuality: (name) => applyQuality(name, false),
       startMemoryWalk,
-      memories,
+      get memories() { return memories; },
       getStats: () => ({
         ...state,
         position: camera.position.toArray(),
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         geometryBytes,
-        treeCount: world.trees.length,
-        vegetation: forest.getStats(),
+        treeCount: world?.trees.length ?? 0,
+        vegetation: forest?.getStats(),
         audioReady: audio.started,
         audioEnabled: audio.enabled,
         audioState: audio.ctx?.state,
         saved: [...saved],
-        river: riverLife.getStats(),
-        memory: memories.getStats(),
+        river: riverLife?.getStats(),
+        memory: memories?.getStats(),
         quality: state.quality,
         shadows: renderer.shadowMap.enabled,
         undergrowth: undergrowth.mesh.count,
         ferns: undergrowth.ferns.count,
-        meadow: meadow.getStats(),
+        meadow: meadow?.getStats(),
       }),
     };
   } catch (e) {
+    entry.waiting.remove();
+    entry.atlas.close();
+    $("#welcome").hidden = false;
     console.error(e);
     $("#load-status").textContent =
       `Unable to open the 3D scene: ${e.message}. Try a browser with WebGL enabled.`;
@@ -868,6 +890,7 @@ async function checkJSON(r) {
 }
 
 function goTo(index, notify = true) {
+  if (city?.active && !plan) return city.enter("mufu", {walk:true, destination:index});
   if (city?.active) { city.leave(); showPlan(); }
   if (state.flying) stopFlight(false);
   if (state.overview) toggleOverview();
@@ -934,7 +957,7 @@ function buildMemoryStrip() {
 }
 
 function updateMemoryCount() {
-  const stats = memories.getStats();
+  const stats = memories?.getStats();
   $("#memory-count").textContent = `${stats.found} / ${stats.total}`;
 }
 
@@ -1200,6 +1223,7 @@ function toggleKite() {
 }
 
 function showPlan() {
+  if (!plan && city?.active) return city.enter("mufu", {walk:true});
   if (city?.active) city.leave();
   if (!state.ready) return;
   if (state.flying) stopFlight(true);
@@ -1477,8 +1501,19 @@ function updateSunPosition() {
     .lerp(new THREE.Color(1, 0.48, 0.2), Math.max(weather.sunset, weather.dawn * 0.8));
 }
 
+let sampledWorld, warmup = 0;
 function trackQuality(dt) {
+  const activeWorld = city?.active ? city.world : scene;
+  if (activeWorld !== sampledWorld) {
+    sampledWorld = activeWorld;
+    qualitySamples = [];
+    qualityLocked = false;
+    warmup = 30;
+  }
+  if (!activeWorld || document.hidden || window.__mufu?.paused || activeWorld.gliding) return;
+  if (warmup > 0) { warmup--; return; }
   if (qualityLocked || qualityChosen || state.overview || !state.playing) return;
+  if ($("dialog[open]")) return;
   qualitySamples.push(dt);
   if (qualitySamples.length < 150) return;
   const sorted = qualitySamples.slice().sort((a, b) => a - b);
@@ -1507,7 +1542,10 @@ function animate() {
   // Browser QA can hold real-time rendering while it advances the simulation
   // explicitly. Do not replace requestAnimationFrame: browser capture needs it.
   if (window.__mufu?.paused) return;
-  frame(clock.getDelta());
+  const elapsed = clock.getDelta();
+  // The opaque paper map has its own canvas. Avoid compiling a hidden 3D frame.
+  if ((state.overview && $("#atlas-map")?.open) || $("#journey-load")?.open) return;
+  frame(elapsed);
 }
 
 // Split out so the walk can also be stepped by hand, frame by frame, when
@@ -1563,8 +1601,22 @@ function frame(elapsed) {
     grade.uTilt.value=core?THREE.MathUtils.smoothstep(above,45,220):0;
     postfx.atmosphere.uniforms.uShafts.value=0;
     postfx.atmosphere.uniforms.uAO.value=core&&TIERS[state.quality].ao?1:0;
-    postfx.render();return;
+    const bloom=postfx.bloom.enabled;
+    if (core && state.quality==="balanced" && weather.night<.05 && above<45) postfx.bloom.enabled=false;
+    // Limit the full-screen work at street level. Keep the HUD and text at native resolution.
+    const street = core && state.quality==='balanced' && above<45;
+    postfx.setStreet(street);
+    const atmosphere=postfx.atmosphere.enabled;
+    // The street already has sun shadows. Save the eight depth taps per pixel
+    // for the overhead view, where they separate the blocks from the ground.
+    if(street) postfx.atmosphere.enabled=false;
+    postfx.render();
+    postfx.atmosphere.enabled=atmosphere;
+    postfx.bloom.enabled=bloom;
+    trackQuality(elapsed);
+    return;
   }
+  postfx.setStreet(false);
   postfx.atmosphere.uniforms.uShafts.value=TIERS[state.quality].shafts?1:0;
   postfx.atmosphere.uniforms.uAO.value=TIERS[state.quality].ao?1:0;
   const daylight = 1 - weather.dawn * 0.72;
@@ -1978,7 +2030,7 @@ window.addEventListener("keydown", (e) => {
   ) {
     endTour(false);
   }
-  if (e.target.matches("input,select,textarea") || $("#info").open || $("#city-menu").open || $("#city-passport").open || $("#album")?.open || $("#city-places").open || $("#metro-map")?.open || $("#bus-pick")?.open || $("#city-map")?.open || $("#atlas-map")?.open) return;
+  if ($("#journey-load")?.open || e.target.matches("input,select,textarea") || $("#info").open || $("#city-menu").open || $("#city-passport").open || $("#album")?.open || $("#city-places").open || $("#metro-map")?.open || $("#bus-pick")?.open || $("#city-map")?.open || $("#atlas-map")?.open) return;
   if (city?.active && !e.repeat && state.ready) {
     if (e.code === "KeyG") { city.openPlaces(true); e.preventDefault(); return; }
     if (e.code === "KeyF") { city.interact(); e.preventDefault(); return; }
@@ -2111,4 +2163,3 @@ canvas.addEventListener("webglcontextlost", (e) => {
   toast("Graphics were lost. Reloading on lighter settings…");
   setTimeout(() => location.reload(), 2200);
 });
-load();

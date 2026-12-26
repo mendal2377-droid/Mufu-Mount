@@ -138,7 +138,7 @@ export async function createWorldPeople({world, lite = null}) {
         lastAt = [eye.x, eye.z];
       }
       let n = 0, nc = 0, figs = 0;
-      const useFig = !!figures && !(lite?.value > .5);
+      const useFig = !!figures, figureRadius = lite?.value > .5 ? 18 : FIG_R;
       if (figures) figures.begin();
       const r2 = RADIUS * RADIUS, bA = bodies.instanceMatrix.array, hA = heads.instanceMatrix.array, lA = legsL.instanceMatrix.array, rA = legsR.instanceMatrix.array;
       const bC = bodies.instanceColor.array, lC = legsL.instanceColor.array, rC = legsR.instanceColor.array;
@@ -168,9 +168,9 @@ export async function createWorldPeople({world, lite = null}) {
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.
           const sc = (.92 + .16 * hash(i, seed + 5)) * fade, swing = Math.sin(u / .7 * Math.PI) * .45;
           // Within FIG_R a walking figure, chosen per walker, its step from the metres it has walked (one
-          // baked cycle a STRIDE); beyond it, and on the Light quality, the simple figure (1,500 triangles
+          // baked cycle a STRIDE); Light keeps these only within 18 m, then the simple figure (1,500 triangles
           // and a shadow each for 750 walkers at the lake would double the frame's triangles).
-          if (useFig && dx * dx + dz * dz < FIG_R * FIG_R &&
+          if (useFig && dx * dx + dz * dz < figureRadius * figureRadius &&
               figures.put(Math.floor(hash(i, seed + 9) * figures.count), fz, fx, sc, x, y, z, u / STRIDE + hash(i, seed + 12), hash(i, seed + 10), hash(i, seed + 11))) {
             figs++;
           } else {

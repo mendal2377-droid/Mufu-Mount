@@ -116,14 +116,21 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
   // --- The dialog ---------------------------------------------------------------------------------
   const dlg = document.createElement('dialog');
   dlg.id = 'atlas-map'; dlg.setAttribute('aria-label', 'Map of Nanjing');
-  dlg.innerHTML = `<header><strong>Map of Nanjing · 金陵</strong><span id="atlas-hint">Choose a place · drag to move · wheel to zoom</span>
+  dlg.innerHTML = `<header><strong>Map of Nanjing · 金陵</strong><select aria-label="Choose a place" id="atlas-place"><option value="">Choose a place</option></select>
+    <span id="atlas-hint">Drag to move · wheel to zoom</span>
     <button type="button" data-act="here" title="Back to where you are">◎ Here</button>
     <button type="button" data-act="all" title="All of Nanjing">⤢ All</button>
+    <button type="button" data-act="first">First walk · Zhongshan</button>
     <button type="button" data-act="view3d" title="The 3D view">3D view</button>
     <button type="button" data-act="clear">Clear route</button>
     <button type="button" data-act="close" aria-label="Close map">✕</button></header>
     <div class="atlas-body"><canvas></canvas><aside id="atlas-card" hidden></aside></div>`;
   document.body.append(dlg);
+  // Closely spaced pins overlap on a phone. Keep every destination reachable
+  // with a keyboard or a single tap, at any map scale.
+  const picker = dlg.querySelector('#atlas-place');
+  for (const p of pins) picker.add(new Option(p.name+' · '+p.zh, p.id));
+  picker.onchange = () => { if (picker.value) atlas.pick(picker.value); };
   const cv = dlg.querySelector('canvas'), g2 = cv.getContext('2d'), card = dlg.querySelector('#atlas-card');
   let view = {x: 0, z: -2000, mpp: 30}, drag = null, picked = null, mode = 'city', on3d = null;
 
@@ -231,7 +238,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
   const fmt = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
   const mins = (s) => `${Math.max(1, Math.round(s / 60))} min`;
   function showCard(p) {
-    picked = p; const c = ctx();
+    picked = p; picker.value = p.id; const c = ctx();
     const b = c.inCity ? c.body : null, d = b ? Math.hypot(p.x - b.x, p.z - b.z) : null;
     const near = c.world?.grid && (c.world.grid.height(p.x, p.z) !== null || c.world.ground?.(p.x, p.z) != null);
     let html = `<button type="button" class="atlas-x" data-act="uncard" aria-label="Close">×</button>
@@ -276,7 +283,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
   }
   card.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.act === 'uncard') { card.hidden = true; picked = null; draw(); return; }
+    if (b.dataset.act === 'uncard') { card.hidden = true; picked = null; picker.value = ''; draw(); return; }
     const p = picked;
     if (b.dataset.go === 'now' && p) { dlg.close(); go(p.id); }
     if (b.dataset.go === 'route' && p) { const r = lead(p.x, p.z, `${p.name} ${p.zh}`); dlg.close(); if (r) toast(`${p.name} · ${fmt(r.length)} · follow the gold arrows`); }
@@ -303,7 +310,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
     if (hit && hit.d < 22 * dpr) { showCard(hit.p); return; }
     if (metro) { let best = null; for (const [name, list] of metro.byName) { const dd = Math.hypot(sx(list[0].x) - px, sz(list[0].z) - py); if (dd < 12 * dpr && (!best || dd < best.d)) best = {name, d: dd}; } if (best) { showStation(best.name); return; } }
     const c = ctx();
-    if (c.inCity) { const x = wx(px), z = wz(py), rr = lead(x, z, 'Waypoint'); card.hidden = true; picked = null; draw(); if (rr) toast(`Waypoint · ${fmt(rr.length)} ${rr.straight ? 'as the crow flies' : 'along the mapped ways'}`); }
+    if (c.inCity) { const x = wx(px), z = wz(py), rr = lead(x, z, 'Waypoint'); card.hidden = true; picked = null; picker.value = ''; draw(); if (rr) toast(`Waypoint · ${fmt(rr.length)} ${rr.straight ? 'as the crow flies' : 'along the mapped ways'}`); }
   });
   cv.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -312,25 +319,40 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
     view.x = ax - (px - cv.width / 2) / S(); view.z = az - (py - cv.height / 2) / S(); draw();
   }, {passive: false});
   const fitAll = () => { const r = cv.getBoundingClientRect(); view = {x: (bounds.x0 + bounds.x1) / 2, z: (bounds.z0 + bounds.z1) / 2, mpp: Math.max((bounds.x1 - bounds.x0) / (r.width || 800), (bounds.z1 - bounds.z0) / (r.height || 600)) * 1.02}; };
+  // Rotation changes the CSS size but leaves canvas hit coordinates untouched.
+  new ResizeObserver(() => {
+    if (!dlg.open) return;
+    const r=cv.getBoundingClientRect();
+    cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr);
+    if (mode==='home') fitAll();
+    draw();
+  }).observe(cv);
   dlg.querySelector('header').addEventListener('click', (e) => {
     const act = e.target.closest('button')?.dataset.act; if (!act) return;
     const c = ctx();
     if (act === 'close') dlg.close();
+    if (act === 'first') atlas.pick(e.target.closest('button').dataset.place);
     if (act === 'all') { fitAll(); draw(); }
     if (act === 'here' && c.body) { view = {x: c.body.x, z: c.body.z, mpp: 4}; draw(); }
     if (act === 'clear') { c.clear?.(); draw(); }
     if (act === 'view3d') { dlg.close(); on3d?.(); }
   });
-  dlg.addEventListener('keydown', (e) => { if (['KeyN', 'KeyG', 'KeyM'].includes(e.code)) { dlg.close(); e.preventDefault(); } });
+  dlg.addEventListener('keydown', (e) => { if (e.target !== picker && ['KeyN', 'KeyG', 'KeyM'].includes(e.code)) { dlg.close(); e.preventDefault(); } });
 
   const atlas = {
-    get open() { return dlg.open; },
+    get isOpen() { return dlg.open; },
     get view() { return {...view}; },
     pins, ready: load,
     /** Open the map. home: the whole of Nanjing, with the 3D view switch; else round the traveller. */
     open({home = false, onView3d = null} = {}) {
       mode = home ? 'home' : 'city'; on3d = onView3d;
       dlg.classList.toggle('home', home);
+      const first=dlg.querySelector('[data-act="first"]');
+      first.hidden = !home;
+      let last;
+      try { const id=localStorage.getItem('nanjing-last-place'); last=pins.find(p=>p.id===id); } catch {}
+      first.dataset.place=last?.id || 'zhongshan';
+      first.textContent=last ? 'Return to '+last.name : 'First walk · Zhongshan';
       dlg.querySelector('[data-act="view3d"]').hidden = !home;
       dlg.querySelector('[data-act="here"]').hidden = home;
       dlg.querySelector('[data-act="clear"]').hidden = home;
@@ -338,7 +360,7 @@ export function createAtlasMap({data, places, walkIn, ctx, go, lead, facts = () 
       const r = cv.getBoundingClientRect(); cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
       const c = ctx();
       if (home || !c.body) fitAll(); else view = {x: c.body.x, z: c.body.z, mpp: 6};
-      card.hidden = true; picked = null; draw();
+      card.hidden = true; picked = null; picker.value = ''; draw();
     },
     close() { if (dlg.open) dlg.close(); },
     /** For the audit: choose a place by id as a click would, and the card's buttons. */

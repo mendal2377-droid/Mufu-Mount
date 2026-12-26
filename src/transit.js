@@ -32,13 +32,30 @@ function boxes(list) {
 
 // An LED panel: amber dot-matrix light on black. A large line (the station) and a small one (the
 // times); the large one alone, centred, when there is no small one.
-function ledTexture(big, small, accent = null) {
+// Recheck the timetable every second. Only repaint when the displayed
+// minute, stop, line colour or font readiness changes.
+function updateLed(material, big, small, accent) {
+  const key = JSON.stringify([big, small, accent, document.fonts?.status]);
+  if (material.userData.led === key) return;
+  const map = ledTexture(big, small, accent, true);
+  material.map.dispose();
+  material.map = map;
+  material.userData.led = key;
+}
+
+// The dot grid is identical at every stop. Rasterize it with the first
+// static sign so a new timetable only needs its lettering and stripe.
+let ledGrid;
+function ledTexture(big, small, accent = null, dynamic = false) {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 136;
-  const g = c.getContext('2d');
-  g.fillStyle = '#0b0d0e'; g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = '#16191b';
-  for (let y = 3; y < c.height; y += 6) for (let x = 3; x < c.width; x += 6) g.fillRect(x, y, 3, 3);
+  const g = c.getContext('2d', {willReadFrequently: true});
+  if (!ledGrid) {
+    g.fillStyle = '#0b0d0e'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#16191b';
+    for (let y = 3; y < c.height; y += 6) for (let x = 3; x < c.width; x += 6) g.fillRect(x, y, 3, 3);
+    ledGrid = g.getImageData(0, 0, c.width, c.height);
+  } else g.putImageData(ledGrid, 0, 0);
   if (accent) { g.fillStyle = accent; g.fillRect(14, 22, 10, c.height - 44); }
   g.fillStyle = '#ffb547'; g.shadowColor = '#ff9d1f'; g.shadowBlur = 10; g.textBaseline = 'middle';
   g.textAlign = small ? 'left' : 'center';
@@ -46,6 +63,20 @@ function ledTexture(big, small, accent = null) {
   g.font = `600 ${small ? 50 : 54}px "Noto Sans SC", "Microsoft YaHei", sans-serif`;
   g.fillText(big, x0, small ? 46 : 70, c.width - 64);
   if (small) { g.font = '500 30px "Noto Sans SC", "Microsoft YaHei", sans-serif'; g.fillStyle = '#ffd08a'; g.fillText(small, x0, 104, c.width - 64); }
+  // Upload opaque timetable pixels directly. Asking the browser to copy
+  // a fresh canvas during a draw can stall the first frame at a new stop.
+  if (dynamic) {
+    const pixels = g.getImageData(0, 0, c.width, c.height);
+    const map = new THREE.DataTexture(new Uint8Array(pixels.data.buffer), c.width, c.height);
+    map.flipY = true;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.anisotropy = 4;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    return map;
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
@@ -455,13 +486,11 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
         parts.push(`${line.ref} → ${end.en || end.name} ${min(eta[runIdx])}`);
       }
     }
-    busBoardMat.map.dispose();
-    busBoardMat.map = ledTexture(`${best.en || best.name}  ${best.name}`, parts.length ? 'Bus  ' + parts.join('   ') : 'No bus now', '#2f8f5b');
-    busBoardMat.needsUpdate = true;
+    updateLed(busBoardMat, `${best.en || best.name}  ${best.name}`, parts.length ? 'Bus  ' + parts.join('   ') : 'No bus now', '#2f8f5b');
   }
 
   // The nearest entrance's LED (within 45 m): this station's name, large, and each line's next
-  // train, small, redrawn each second from the running trains. And in its open doorway, an enter
+  // train, small, checked each second from the running trains. And in its open doorway, an enter
   // note that fades in as the walker comes up to it.
   const boardMat = new THREE.MeshBasicMaterial({map: ledTexture('', '')});
   const board = new THREE.Mesh(new THREE.PlaneGeometry(LED.w, LED.h).translate(LED.at.x, LED.at.y, LED.at.z + .004), boardMat);
@@ -482,9 +511,7 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
       board.matrix.copy(best.matrix);
       const here = entrances.filter(e => e.stop.osm === best.stop.osm);
       const times = here.map(e => { const w = nextTrain(e.line, e.stop); return `Line ${e.line.ref} · ${w < 60 ? '<1' : Math.round(w / 60)} min`; });
-      boardMat.map.dispose();
-      boardMat.map = ledTexture(`${best.stop.en || best.stop.name}  ${best.stop.name}`, 'Next train   ' + times.join('     '), best.line.colour);
-      boardMat.needsUpdate = true;
+      updateLed(boardMat, `${best.stop.en || best.stop.name}  ${best.stop.name}`, 'Next train   ' + times.join('     '), best.line.colour);
     }
     // The enter note: in the doorway, at eye height, while the walker stands within about 8 m in
     // front of it.
@@ -498,18 +525,20 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
     }
   }
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0), rq = {};
-  function updateRunners(dt) {
+  function updateRunners(dt, range) {
+    let drawn=0;
     runners.forEach((u, i) => {
       const r = u.line.route;
       u.s = ((u.s + u.dir * TRAIN_SPEED * dt) % r.length + r.length) % r.length;
       for (let c = 0; c < 6; c++) {
         const s = u.s - u.dir * c * 19.5, h = lift(u.line, s);
-        if (h < -3.6 || s < 0 || s > r.length) { runnerMesh.setMatrixAt(i * 6 + c, hidden); continue; }
+        if (h < -3.6 || s < 0 || s > r.length) continue;
         pose(r, s, rq);
         // Each direction on its own track, 2.2 m right of the centre.
         const side = 2.2, x = rq.x - Math.cos(rq.h) * side * u.dir, z = rq.z + Math.sin(rq.h) * side * u.dir;
+        if ((x-eye.x)**2+(z-eye.z)**2>range*range) continue;
         dummy.position.set(x, rq.y + h, z); dummy.rotation.set(0, rq.h + (u.dir < 0 ? Math.PI : 0), 0); dummy.updateMatrix();
-        runnerMesh.setMatrixAt(i * 6 + c, dummy.matrix);
+        runnerMesh.setMatrixAt(drawn++, dummy.matrix);
       }
       // Its x-ray: the train's middle, wherever it is underground.
       const mid = u.s - u.dir * 48.75;
@@ -523,6 +552,7 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
         xray.setMatrixAt(i, dummy.matrix);
       } else xray.setMatrixAt(i, hidden);
     });
+    runnerMesh.count=drawn;
     runnerMesh.instanceMatrix.needsUpdate = true;
     xray.instanceMatrix.needsUpdate = true;
   }
@@ -567,8 +597,10 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
     }
     return false;
   }
-  function updateBuses(dt) {
-    buses.forEach((b, i) => {
+  function updateBuses(dt, range) {
+    // All routes still run. Compact the visible body and glass pairs together.
+    let drawn=0;
+    buses.forEach(b => {
       const run = b.line.runs[b.run];
       if (b.wait > 0) {
         b.wait -= dt;
@@ -587,9 +619,12 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
         if (b.s >= run.r.length) { b.run = 1 - b.run; b.s = 0; b.next = b.line.runs[b.run].stops.findIndex(q2 => q2.s > 0); }
       }
       busPose(b, b.p);
+      if (bus?.b!==b && (b.p.x-eye.x)**2+(b.p.z-eye.z)**2>range*range) return;
+      const i=drawn++;
       dummy.position.set(b.p.x, b.p.y, b.p.z); dummy.rotation.set(0, b.p.h, 0); dummy.updateMatrix();
       busMesh.setMatrixAt(i, dummy.matrix); busWindows.setMatrixAt(i, dummy.matrix);
     });
+    busMesh.count=busWindows.count=drawn;
     busMesh.instanceMatrix.needsUpdate = busWindows.instanceMatrix.needsUpdate = true;
   }
 
@@ -657,9 +692,10 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
       xray.visible = xrayFade > .01;
       xrayMat.opacity = .95 * xrayFade;
       traces.forEach((m, i) => { m.visible = xray.visible && !metroLines[i].ribbon.visible; m.material.opacity = .4 * xrayFade; });
-      updateBuses(dt);
+      const range=camera && above<45 ? 850 : Infinity;
+      updateBuses(dt,range);
       updateMetro(dt);
-      updateRunners(dt);
+      updateRunners(dt,range);
       glassMat.color.setRGB(.56 + night * .4, .7 + night * .12, .76 - night * .3);
       glassMat.opacity = .32 + night * .3;
       bandMat.emissiveIntensity = .15 + night * .9;

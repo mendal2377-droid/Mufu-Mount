@@ -349,8 +349,10 @@ export async function createWorldTraffic({world, lightsOn = null}) {
   }
   // The ways within reach of (x, z) and the stretch of each to simulate: from 250 m before the first
   // point within reach (so vehicles arrive already moving) to 80 m past the last.
-  function pick(x, z, hour) {
-    const reach = RADIUS + 60, r2 = reach * reach, keep = new Set();
+  let lastRadius = RADIUS;
+  function pick(x, z, hour, radius) {
+    lastRadius=radius;
+    const reach = radius + 60, r2 = reach * reach, keep = new Set();
     near = [];
     for (const w of ways) {
       if (!(w.box[0] - reach < x && w.box[2] + reach > x && w.box[1] - reach < z && w.box[3] + reach > z)) continue;
@@ -553,13 +555,14 @@ export async function createWorldTraffic({world, lightsOn = null}) {
     stats: {cars: 0, bikes: 0},
     cull: true,          // draw only what is in or near the camera's view (tests that count every car set it false)
     /** Each frame: t in seconds, the clock's hour, the camera's position, its forward along the ground. */
-    update(t, hour, eye, view = null) {
+    update(t, hour, eye, view = null, reach = RADIUS) {
       // A jump of the clock (the time slider) starts the streets again at the new hour's numbers;
       // the clock's own running changes them through the arrivals.
       const jump = lastHour == null ? 0 : (((hour - lastHour) % 24) + 24) % 24;
       if (Math.min(jump, 24 - jump) > .25) { lanes.clear(); lastPick = -1e9; }
       lastHour = hour;
-      if (Math.hypot(eye.x - lastAt[0], eye.z - lastAt[1]) > 60 || t - lastPick > 5) { pick(eye.x, eye.z, hour); lastPick = t; }
+      if (!traffic.cull) reach=RADIUS;
+      if (reach!==lastRadius || Math.hypot(eye.x - lastAt[0], eye.z - lastAt[1]) > 60 || t - lastPick > 5) { pick(eye.x, eye.z, hour, reach); lastPick = t; }
       // Simulate in steps of at most 0.1 s; a jump of the clock (a test, a pause) is not driven through.
       let dt = lastT == null ? 0 : t - lastT;
       lastT = t;
@@ -581,7 +584,7 @@ export async function createWorldTraffic({world, lightsOn = null}) {
       let nc = 0, nb = 0;
       for (const k of kinds) k.n = 0;
       nd = 0;
-      const r2 = RADIUS * RADIUS;
+      const r2 = traffic.cull ? reach * reach : RADIUS * RADIUS;
       for (const ln of lanes.values()) for (const q of ln.vehicles) {
         along(ln.w, Math.min(q.s, ln.length), ln.dir, ln.off, at);
         at.x += q.dx; at.z += q.dz; at.yaw += q.dyaw;
