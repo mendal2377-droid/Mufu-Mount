@@ -71,6 +71,7 @@ const res = await page.evaluate(async ([spawn,turn,probe,trace,fullTrees,holdVie
   const scenery=w.stream?.ensure(destination,pin ? undefined : 3800);
   if(w.stream) w.nav?.prepareArrival?.(destination);
   if(pin) w.preparePinTrees?.(destination);
+  if(pin && w.stream) w.transit?.prepareArrival?.(destination);
   await scenery;
   preparing=false;
   w.placeAt(w.spawn(spawn));

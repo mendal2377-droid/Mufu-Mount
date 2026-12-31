@@ -101,3 +101,15 @@ test('a half-made ordered journey is not saved; a world without journeys has non
   assert.equal(createJourneys('core', store).view().find(v => v.id === 'mufu').done, 0);
   assert.equal(createJourneys('nowhere', store), null);
 });
+
+test('Wutang Village is reached on foot from the square, west of Zhongyang North Road', () => {
+  const j = createJourneys('core', null);
+  const done = () => j.view().find(v => v.id === 'wutang').done;
+  j.update(at(-1168,7655));
+  assert.equal(done(),0);
+  go(j,[-1065,7860],[-1168,7655],{way:'bike'});
+  assert.equal(done(),0);
+  go(j,[-1065,7860],[-1168,7655]);
+  assert.equal(done(),3);
+  assert.equal(j.view().find(v=>v.id==='mufu').finished,false);
+});

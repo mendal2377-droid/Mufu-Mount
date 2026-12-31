@@ -18,7 +18,7 @@ const keyOf = (x, z) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
  * ways: [{pts: [[x, z], ...], oneway: 0 | 1 | -1, road: bool}]. Returns the graph:
  * {x, z: node coordinates; out: per node [[to, metres, carOk], ...]; grid: node ids by 50 m cell}.
  */
-export function buildGraph(ways, {link = LINK, drivable = null, carCheck = null} = {}) {
+export function buildGraph(ways, {link = LINK, drivable = null, carCheck = null, walkCheck = null} = {}) {
   ways = splitCrossings(ways);
   const ids = new Map(), x = [], z = [], out = [], road = [];
   const node = (px, pz, isRoad) => {
@@ -122,9 +122,20 @@ export function buildGraph(ways, {link = LINK, drivable = null, carCheck = null}
   // is paving there): no car on it. carCheck(x0, z0, x1, z1) is the world's word for each edge.
   if (carCheck) {
     for (let a = 0; a < x.length; a++) for (const e of out[a]) {
-      if (!e[2] || a > e[0]) continue;
+      // On a reverse one-way the higher numbered end may be the only
+      // legal direction. Skip it only if the opposite direction was tested.
+      if (!e[2]) continue;
       const b = e[0], back = out[b].find(q => q[0] === a);
+      if (a > b && back?.[2]) continue;
       if (!carCheck(x[a], z[a], x[b], z[b])) { e[2] = false; if (back) back[2] = false; }
+    }
+  }
+  if (walkCheck) {
+    // Include links made by snapping a path end to a nearby road.
+    for (let a = 0; a < x.length; a++) {
+      out[a] = out[a].filter(([b]) => b < a
+        ? out[b].some(edge => edge[0] === a)
+        : walkCheck(x[a], z[a], x[b], z[b]));
     }
   }
   return g;
@@ -238,7 +249,7 @@ export function shortest(g, a, b, {car = false} = {}) {
 
 /** Of the nodes reachable from node a, the one nearest (tx, tz): for a goal in a lake or a park the
  *  ways do not join (the walk graph is in 330 pieces: islands, courtyards, paths mapped alone). */
-export function nearestReachable(g, a, tx, tz, {car = false} = {}) {
+export function nearestReachable(g, a, tx, tz, {car = false, skip = null} = {}) {
   if (a === null) return null;
   const seen = new Uint8Array(g.x.length), stack = [a];
   seen[a] = 1;
@@ -246,7 +257,7 @@ export function nearestReachable(g, a, tx, tz, {car = false} = {}) {
   while (stack.length) {
     const n = stack.pop();
     const d = Math.hypot(g.x[n] - tx, g.z[n] - tz);
-    if (d < bd) { bd = d; best = n; }
+    if (d < bd && !skip?.(n)) { bd = d; best = n; }
     for (const [m, , carOk] of g.out[n]) if (!seen[m] && (!car || carOk)) { seen[m] = 1; stack.push(m); }
   }
   return best;

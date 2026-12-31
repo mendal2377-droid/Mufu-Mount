@@ -73,6 +73,7 @@ if(process.argv.includes('--city')){
    if(view==='street'){
      m.setQuality('balanced');m.setClock(14,{sky:'clear',season:'summer'});
      const destination=w.spawn('xinjiekou');
+     if(w.stream) w.transit?.prepareArrival?.(destination.feet);
      await w.stream?.ensure(destination.feet,3800);
      w.preparePinTrees?.(destination.feet);
      w.placeAt(destination);m.step(3,.1);
@@ -288,12 +289,38 @@ if(process.argv.includes('--city')){
    }
    return {comparison,before,jpg:m.renderer.domElement.toDataURL('image/jpeg',.9),trees:w.scene.children.filter(c=>c.name.endsWith(' far')).reduce((n,c)=>n+c.count,0),inside:w.transit.inCarriage};
  },[view,process.env.CHECK_PIXELS,view==='street'?original:null]);
+ if(view==='street' && process.env.AVENUE_STUDY){
+   const study=await p.evaluate(()=>{
+     const m=window.__mufu,w=m.city.world,c=m.camera;
+     const position=c.position.clone(),rotation=c.quaternion.clone();
+     const objects=w.scene.children.filter(o=>o.name.startsWith('avenue '));
+     const copies=[],counts={};
+     const selected=objects.sort((a,b)=>b.count-a.count).slice(0,4);
+     for(const [i,o] of selected.entries()){
+       const tree=new o.constructor(o.geometry,o.material,1);
+       const matrix=c.matrix.clone().makeRotationY(i*1.37);
+       tree.setMatrixAt(0,matrix.setPosition((i-1.5)*11,900,0));
+       tree.setColorAt(0,o.material.color);
+       copies.push(tree);w.scene.add(tree);
+       counts[o.name]=o.geometry.attributes.position.count/3;
+     }
+     c.position.set(0,908,31);c.lookAt(0,908,0);m.postfx.render();
+     const jpg=m.renderer.domElement.toDataURL('image/jpeg',.97).split(',')[1];
+     for(const o of copies){w.scene.remove(o);o.dispose();}
+     c.position.copy(position);c.quaternion.copy(rotation);m.postfx.render();
+     return {counts,jpg};
+   });
+   console.log('Avenue',JSON.stringify(study.counts));
+   await (await import('node:fs/promises')).writeFile('test-results/'+process.env.SHOTS+'-avenue.jpg',Buffer.from(study.jpg,'base64'));
+ }
  if(view==='shops' && process.env.BLOCK_STUDY){
    const {shots,trim,panels}=await p.evaluate(()=>{
      const m=window.__mufu,w=m.city.world,c=m.camera,shots={};
      const panels=w.scene.children.filter(o=>o.visible && o.name==='Street entrances');
      for(const [key,eye,focus] of [
        ['entry',[-397,10.2,-226],[-397,10.8,-242]],
+       ['bakery',[-407,10.4,-235],[-407,10.5,-242]],
+       ['books',[-387,10.4,-235],[-387,10.5,-242]],
        ['corner',[-380,11,-222],[-397,13,-242]],
        ['roofline',[-390,20,-211],[-397,29,-242]],
      ]){
@@ -305,6 +332,31 @@ if(process.argv.includes('--city')){
    console.log('Block',trim,panels);
    for(const [key,bytes] of Object.entries(shots))await (await import('node:fs/promises')).writeFile(
      'test-results/'+(process.env.SHOTS||basename(dir))+'-'+key+'.jpg',Buffer.from(bytes,'base64'));
+ }
+ if(view==='upper' && process.env.STATION_STUDY){
+   const {shots,times}=await p.evaluate(()=>{
+     const m=window.__mufu,w=m.city.world,c=m.camera,shots={},times=[];
+     const e=w.transit.entrances.find(x=>x.line.id==='subway-2'&&x.stop.name==='新街口');
+     const local=(x,y,z)=>w.body.clone().set(x,y,z).applyMatrix4(e.matrix);
+     w.body.copy(local(0,0,4));c.position.copy(local(0,1.6,4));
+     m.step(4,.1);
+     w.traveller.root.visible=false;w.people.figures.end(false);
+     for(const [key,x,y,z] of [['approach',6,2.5,10],['door',0,1.6,7],['side',8,2,3]]){
+       c.position.copy(local(x,y,z));c.lookAt(local(0,1.5,key==='door'?2.6:0));
+       m.postfx.render();
+       shots[key]=m.renderer.domElement.toDataURL('image/jpeg',.96).split(',')[1];
+     }
+     const gl=m.renderer.getContext(),pixel=new Uint8Array(4);
+     for(let i=0;i<28;i++){
+       const start=performance.now();
+       m.postfx.render();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+       if(i>=4)times.push(performance.now()-start);
+     }
+     return {shots,times};
+   });
+   const {writeFile}=await import('node:fs/promises'),prefix='test-results/'+process.env.SHOTS;
+   for(const [key,bytes] of Object.entries(shots))await writeFile(prefix+'-'+key+'.jpg',Buffer.from(bytes,'base64'));
+   await writeFile(prefix+'-station.json',JSON.stringify(times));
  }
  if(view==='portrait' && process.env.FIGURE_COST){
    const cost=await p.evaluate(()=>{
@@ -527,15 +579,24 @@ if(process.argv.includes('--city')){
      m.postfx.setStreet(false);
      m.postfx.atmosphere.enabled=false;
      const shots={};
-     for(const [name,ids,yaw,height,distance] of [
+     for(const [name,ids,yaw,height,distance,time,stride=0] of [
+       ['suitzero',[8],0,1.4,1.2,0,0],
+       ['suithalf',[8],0,1.4,1.2,0,.5],
+       ['suitwalk',[8,8,8],0,1.4,1.56,1.05,.46],
+       ['regular',[0,1,2],0,1.4,1.56,1.05,.46],
+       ['glance',[0,1,2],0,1.4,1.56,1.05],
+       ['blink',[0],0,1.44,.67,3.11],
+       ['strideglance',[6,7,8],0,1.4,1.56,1.05,.46],
        ['heads',[0,1,2,3],-.3,1.46,1.72],
+       ['jackets',[0,1,2,3],0,1.12,2.18],
+       ['backs',[0,1,2,3],Math.PI,1.12,2.18],
        ['profiles',[4,5,6,7,8,9],1.12,1.44,2.68],
        ['side',[0,4,8],1.35,1.43,1.55],
        ['elders',[6,7,8,9],-.38,1.41,2.1],
        ['hand',[0],-1.27,.73,.68],
      ]){
        f.begin();
-       ids.forEach((id,i)=>f.put(id,Math.cos(yaw),Math.sin(yaw),1,b.x+(i-(ids.length-1)/2)*.68,b.y,b.z-3,0,.3,.2*i));
+       ids.forEach((id,i)=>f.put(id,Math.cos(yaw),Math.sin(yaw),1,b.x+(i-(ids.length-1)/2)*.68,b.y,b.z-3,stride,.3,.2*i,time,.31*i));
        f.end(true);
        let x=0,y=height,z=0;
        if(name==='hand'){

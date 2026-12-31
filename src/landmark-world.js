@@ -1,4 +1,9 @@
 import {landingPosition} from './landing-data.js';
+import {jinjiangRoad, restoreJinjiang} from './jinjiang-road.js';
+import {fitDongjingRoof, restoreDongjing} from './dongjing-road.js';
+import {addWutang} from './wutang.js';
+import {yuejiangJoinery} from './yuejiang-joinery.js';
+import {inWutangBed} from './wutang-courtyard.js';
 import {treeBatch, treeInstances} from './tree-view.js';
 import {clipSkyline} from './skyline-clip.js';
 import {indexFronts,streetFronts} from './street-fronts.js';
@@ -122,7 +127,7 @@ const SEASONS = {
   plum: {year: ['#8FB45A', '#6E8F48', '#B98A48', '#F3CFD8']},
 };
 
-function treeGeometry(spec, seed, middle=false) {
+export function treeGeometry(spec, seed, middle=false) {
   let s = seed;
   const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const parts = [], colour = (g, hex) => {
@@ -144,16 +149,72 @@ function treeGeometry(spec, seed, middle=false) {
     parts.push(colour(pole, spec.trunk), colour(arm, spec.trunk), colour(head, spec.crown));
   } else
   if (!spec.far) {
-    const trunk = new THREE.CylinderGeometry(spec.r * .06, spec.r * .09, spec.h * .62, 5, 1, true).toNonIndexed();
-    trunk.translate(0, spec.h * .31, 0);
+    // A slender ginkgo's leader must still reach inside its upper crown.
+    const height=middle ? Math.max(spec.h*.62,spec.h*.8-spec.r*.35) : spec.h*.62;
+    const trunk = new THREE.CylinderGeometry(spec.r * .06, spec.r * .09, height, 5, 1, true).toNonIndexed();
+    trunk.translate(0, height*.5, 0);
     parts.push(colour(trunk, spec.trunk));
   }
-  if (spec.far || middle) {
+  if (middle) {
+    // Across the street, let daylight through the forks. Keep the wood
+    // and leaf clusters in one mesh so a species still costs one draw.
+    const {h,r,hang}=spec, up=new THREE.Vector3(0,1,0);
+    const forks=hang ? 5 : 3;
+    for(let i=0;i<=forks;i++){
+      const top=i===forks, angle=i*2*Math.PI/forks+.36*rand();
+      const reach=r*(top ? .09 : hang ? .67 : .55+.14*rand());
+      const x=Math.cos(angle)*reach,z=Math.sin(angle)*reach;
+      const y=h*(top ? .8 : hang ? .56+.09*rand() : .63+.1*rand());
+      if(!top){
+        const start=new THREE.Vector3(0,h*(.36+.055*i),0);
+        const end=new THREE.Vector3(x,y+(hang ? r*.23 : 0),z);
+        const axis=end.clone().sub(start);
+        const limb=new THREE.CylinderGeometry(r*.021,r*.052,axis.length(),3,1,true).toNonIndexed();
+        limb.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,axis.normalize()));
+        limb.translate(x*.5,(start.y+end.y)*.5,z*.5);
+        parts.push(colour(limb,spec.trunk));
+      }
+      const g=colour(new THREE.IcosahedronGeometry(1,0),spec.crown);
+      const {position:p,normal:n,color}=g.attributes;
+      const width=r*(top ? .76 : hang ? .41 : .5+.13*rand());
+      const rise=r*(top ? .59 : hang ? .87+.22*Math.cos(i*2.6) : .43+.12*rand());
+      const shade=top ? 1.13 : .86+.16*rand();
+      for(let j=0;j<p.count;j++){
+        const u=p.getX(j),v=p.getY(j),w=p.getZ(j);
+        // Pull the willow tips down and taper them towards the pavement.
+        const taper=hang&&!top ? .84+.52*v : 1;
+        // Vary the outline by direction, so vertices shared by two faces
+        // still meet. Shear the hanging lobes out from the trunk.
+        const edge=1+.12*Math.sin(5*u+3*w+angle)+.08*v;
+        const lean=hang&&!top ? 1-.29*v : 1;
+        p.setXYZ(j,x*lean+u*width*taper*edge,y+v*rise*edge,z*lean+w*width*taper*edge);
+        n.setXYZ(j,u,v,w);
+        const light=shade*(1+.23*v);
+        color.setXYZ(j,color.getX(j)*light,color.getY(j)*light,color.getZ(j)*light);
+      }
+      parts.push(g);
+      // Stagger two sunlit tufts over the outer forks. Willows already
+      // spend the full street-tree budget on their long hanging sprays.
+      if(!hang && i<2){
+        const tuft=colour(new THREE.IcosahedronGeometry(1,0),spec.crown);
+        const {position,normal,color:tint}=tuft.attributes;
+        for(let j=0;j<position.count;j++){
+          const u=position.getX(j),v=position.getY(j),w=position.getZ(j);
+          const scale=r*(.33+.06*Math.sin(u*4+w*3+angle));
+          position.setXYZ(j,x*1.18+u*scale,y+rise*(i ? .77 : .59)+v*scale*.85,z*1.18+w*scale);
+          normal.setXYZ(j,u,v,w);
+          const light=1.13+.22*v;
+          tint.setXYZ(j,tint.getX(j)*light,tint.getY(j)*light,tint.getZ(j)*light);
+        }
+        parts.push(tuft);
+      }
+    }
+  } else if (spec.far) {
     const g = new THREE.IcosahedronGeometry(spec.r, 0);
     g.scale(1, .8, 1); g.translate(0, spec.h * .75, 0);
     const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3(), c = new THREE.Vector3(0, spec.h * .75, 0);
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(c).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-    parts.push(colour(g, middle ? spec.crown : '#ffffff'));
+    parts.push(colour(g, '#ffffff'));
   } else if (spec.cone) {
     for (let k = 0; k < spec.cone; k++) {
       const t = k / spec.cone, g = new THREE.ConeGeometry(spec.r * (1 - t * .75), spec.h * .42, 8, 1).toNonIndexed();
@@ -786,6 +847,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   function register(o) {
     if (!o.userData.tileOf) return;
     o.updateWorldMatrix(true, false);
+    if (id === 'core') fitDongjingRoof(o);
     const sphere = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
     // A long thin road's sphere extends several blocks past the road.
     // Store its actual footprint for the street visibility check.
@@ -799,6 +861,14 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   gltf.scene.traverse(register);
   if (stream) stream.prepare = o=>{ prepareMesh(o); register(o); };
   scene.add(gltf.scene);
+  if (id === 'core') {
+    scene.add(jinjiangRoad(paint));
+    if (!local) restoreRoads();
+  }
+  function restoreRoads() {
+    restoreJinjiang(walk, heights);
+    restoreDongjing(walk, heights);
+  }
 
   // The city's towers on the horizon, wherever this world is.
   async function addSkyline() {
@@ -1025,11 +1095,10 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       // went through all 330,000 every time: a 70-140 ms hitch every half second, 12 Dec).
       const grid = new Map();
       list.forEach((t, i) => { const key = `${Math.floor(t[1] / LOD_CELL)},${Math.floor(t[3] / LOD_CELL)}`; (grid.get(key) || grid.set(key, []).get(key)).push(i); });
-      // A floating diamond reads poorly across a wide road. Keep a trunk
-      // and a rounded crown there, at thirty triangles per tree.
+      // Keep these extra forks out of the distant forest and shadow pass.
       let middle=null;
       if(id==='core' && !spec.lamp && !spec.cone) {
-        middle=new THREE.InstancedMesh(treeGeometry(spec,1,true),far.material,Math.min(list.length,NEAR_CAP));
+        middle=new THREE.InstancedMesh(treeGeometry(spec,101+kind.length*17,true),far.material,Math.min(list.length,NEAR_CAP));
         middle.name='avenue '+kind; middle.count=0; middle.frustumCulled=false;
         objects.push(middle);
       }
@@ -1067,13 +1136,28 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   const trimMaterial = new THREE.MeshToonMaterial({gradientMap:bands});
   const trims=new Set();
   let tilesAt = -1;
+  let wutangDetails;
+  let towerDetails;
   const lastEye = new THREE.Vector3();
   function cullTiles(t, eye) {
     // A pin or train can move the camera a kilometre between frames.
     if (t >= tilesAt && t - tilesAt < .25 && lastEye.distanceToSquared(eye)<40*40) return;
-    if(lastEye.distanceToSquared(eye)>40*40) arrivalFrames=3;
+    // Keep speculative uploads off the first eight submissions after a
+    // jump. Geometry entering the camera view still uploads immediately.
+    if(lastEye.distanceToSquared(eye)>40*40) arrivalFrames=8;
     lastEye.copy(eye);
     tilesAt = t;
+    if (id==='core') {
+      const nearby = Math.abs(eye.x+1115)<320 && Math.abs(eye.z+7760)<350;
+      if (nearby && !wutangDetails) wutangDetails=addWutang(scene);
+      if (wutangDetails) wutangDetails.visible=nearby;
+      const byTower = (eye.x+4018)**2+(eye.z+6006)**2 < 260**2;
+      if (byTower && !towerDetails) {
+        towerDetails=yuejiangJoinery();
+        scene.add(towerDetails);
+      }
+      if (towerDetails) towerDetails.visible=byTower;
+    }
     stream?.update(eye,viewRange());
     const see = viewRange();
     xuanwu?.cullSigns(eye, see);
@@ -1414,6 +1498,8 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
   }
   function canStep(from, x, z) {
     if (stream && !stream.ready(x,z)) return false;
+    if (id==='core' && Math.abs(x+1163)<3 && Math.abs(z+7654)<9 &&
+        inWutangBed(x,z) && !inWutangBed(from.x,from.z)) return false;
     const h0 = heightAt(from.x, from.z), h1 = heightAt(x, z);
     return h1 !== null && (h0 === null || Math.abs(h1 - h0) <= stepAt(x, z));
   }
@@ -2260,6 +2346,7 @@ export async function loadLandmarkWorld(id, {shared, skyShared, bands, rain, sno
       const [grid,forest]=await Promise.all([stream.read('walk'),readTrees(),
         stream.ensure(body.toArray(),300),addSkyline()]);
       heights.set(new Int16Array(heightsFromDelta(grid)));
+      restoreRoads();
       transit=await loadLines();
       if(waterHeights) xuanwu=createXuanwuLife(scene,{waterAt,heightAt,nearest,shared});
       await plant(forest,true);

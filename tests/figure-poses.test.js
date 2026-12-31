@@ -10,6 +10,8 @@ test('Walking poses have grounded shoes, articulated hands, hair shading and sha
   t.mock.method(globalThis,'fetch',async path=>new Response(readFileSync('public'+path)));
   const figures=await loadFigures({scene:new Scene(),cap:1});
   assert.equal(figures.count,meta.characters.length);
+  // Empty batches participate in program warmup before the first arrival.
+  assert.ok(figures.meshes.every(mesh=>mesh.visible && mesh.count===0));
   for(const [which,mesh] of figures.meshes.entries()){
     const source=meta.characters[which].vertices;
     const shader=()=>({vertexShader:'#include <beginnormal_vertex>\n#include <begin_vertex>', fragmentShader:'#include <color_fragment>', uniforms:{}});
@@ -18,7 +20,26 @@ test('Walking poses have grounded shoes, articulated hands, hair shading and sha
     mesh.customDepthMaterial.onBeforeCompile(shadow);
     const {posTex,nVerts}=colour.uniforms;
     assert.equal(shadow.uniforms.posTex.value,posTex.value);
+    assert.equal(shadow.uniforms.neckBand.value,colour.uniforms.neckBand.value);
+    for(const shader of [colour,shadow])assert.match(shader.vertexShader,/transformed.xz=turn/);
+    const motion=(time,seed=0,stride=0)=>{
+      figures.begin();
+      figures.put(which,1,0,1,0,0,0,stride,0,0,time,seed);
+      return Array.from(mesh.geometry.attributes.iPhase.array);
+    };
+    const [,sin,cosOffset]=motion(1.05);
+    assert.ok(sin>.3 && Math.abs(Math.hypot(sin,1+cosOffset)-1)<1e-6);
+    assert.equal(motion(7.85)[1],-sin);
+    assert.equal(motion(1.05,.31)[1],0);
+    assert.equal(motion(1.05,0,.5)[1],sin);
+    assert.ok(motion(3.06)[3]>0 && motion(3.06)[3]<1);
+    assert.equal(motion(3.11,.31)[3],0);
+    assert.equal(motion(3.11)[3],1);
+    assert.deepEqual(motion(3.25),[0,0,0,0]);
+    motion(1.05);
+    assert.deepEqual(motion(undefined),[0,0,0,0]);
     const n=nVerts.value, points=posTex.value.image.data;
+    assert.deepEqual(Array.from(mesh.geometry.index.array.slice(0,3)),[0,0,0]);
     assert.match(colour.fragmentShader,/vFace/);
     assert.match(colour.vertexShader,/decodePose/);
     for(let i=3;i<meta.frames*n*4;i+=4){
@@ -29,6 +50,15 @@ test('Walking poses have grounded shoes, articulated hands, hair shading and sha
     }
     const index=mesh.geometry.index.array;
     assert.ok(index.every(i=>i<n));
+    const {aRole,aFace}=mesh.geometry.attributes;
+    let chin=0;
+    for(let i=0;i<source;i++){
+      const y=aFace.getY(i);
+      if(aRole.getX(i)!==1 || y>-.08 || y<-.18 || Math.abs(aFace.getX(i))>.11)continue;
+      assert.ok(aFace.getZ(i)<.055,mesh.name+' chin projects past the face');
+      chin++;
+    }
+    assert.ok(chin>0,mesh.name+' chin landmarks');
     assert.ok(mesh.geometry.attributes.aRole.array.some(r=>r===-1),mesh.name+' hair');
     assert.ok(mesh.geometry.attributes.aFace.array.every(Number.isFinite));
     // Seven pieces keep the six by four topology. The five digits use

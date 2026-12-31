@@ -36,7 +36,7 @@ try {
       count: document.querySelector("#journeys-count").textContent, button: !document.querySelector("#city-journeys-open").hidden };
     return out;
   });
-  check("listed", listed.open && listed.n === 7 && listed.made === 0 && listed.button && listed.steps.every((k) => k >= 2), JSON.stringify(listed));
+  check("listed", listed.open && listed.n === 8 && listed.made === 0 && listed.button && listed.steps.every((k) => k >= 2), JSON.stringify(listed));
   await page.screenshot({ path: "test-results/shots/journeys.png" });
   await page.evaluate(() => window.__mufu.city.journeys(false));
 

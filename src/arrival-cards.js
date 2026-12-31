@@ -6,6 +6,7 @@
 // nothing here is claimed that those do not say.
 
 export const ARRIVAL = {
+  wutang: {when: 'Zhongyang North Road', line: 'Walk 230 m southwest to Wutang Village · 五塘村.'},
   bridge: {when: '1968', line: 'The first heavy bridge over the Yangtze built with Chinese expertise: road above, railway below.'},
   yuejiang: {when: '1374 · 2001', line: 'Planned by the first Ming emperor after a victory here, and built six centuries later.'},
   xuanwu: {when: '2,300 years', line: 'The largest imperial lake garden in Chinese history: five islands, each with its season.'},

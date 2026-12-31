@@ -2,6 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {treeBatch, treeInstances} from '../src/tree-view.js';
+import {treeGeometry} from '../src/landmark-world.js';
+
+test('avenue trees keep stable forks and seasonal colour on leaves only',()=>{
+  const spec={h:14,r:5,crown:'#5E8F3A',trunk:'#5A4636',lobes:5};
+  const bark=new THREE.Color(spec.trunk);
+  for(const hang of [false,true]){
+    const make=()=>treeGeometry({...spec,hang},186,true);
+    const tree=make(),{position,crown,color,normal}=tree.attributes;
+    assert.deepEqual(position.array,make().attributes.position.array);
+    assert.ok(position.count/3<=160);
+    let low=Infinity,forks=0;
+    const shades=new Set();
+    for(let i=0;i<position.count;i++){
+      assert.ok(Math.abs(new THREE.Vector3().fromBufferAttribute(normal,i).length()-1)<1e-5);
+      if(crown.getX(i)){
+        low=Math.min(low,position.getY(i));
+        shades.add(color.getY(i));
+      }else{
+        assert.ok(Math.abs(color.getY(i)-bark.g)<1e-6);
+        if(Math.hypot(position.getX(i),position.getZ(i))>spec.r*.3)forks++;
+      }
+    }
+    assert.ok(forks>0 && shades.size>4);
+    assert.ok(hang ? low<spec.h*.45 : low>spec.h*.45);
+  }
+});
+
+test('a narrow ginkgo trunk reaches the upper canopy',()=>{
+  const spec={h:15,r:3.4,crown:'#8DB34A',trunk:'#6B5A48'};
+  const {position,crown}=treeGeometry(spec,203,true).attributes;
+  let leader=0;
+  for(let i=0;i<position.count;i++){
+    if(!crown.getX(i) && Math.hypot(position.getX(i),position.getZ(i))<spec.r*.1)
+      leader=Math.max(leader,position.getY(i));
+  }
+  assert.ok(leader>spec.h*.8-spec.r*.4);
+});
 
 test('Repacking and masking crowns does not overwrite the complete forest', () => {
   const packed = treeInstances(3);

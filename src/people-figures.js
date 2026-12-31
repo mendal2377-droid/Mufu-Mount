@@ -34,13 +34,13 @@ function handProfile(part) {
     }
   }
   sweep([[-31,0,0,0,0],[-6,0,0,34,30],[44,3,0,49,29],[82,1,1,46,22],[102,5,4,0,0]]);
-  sweep([[12,21,5,0,0],[35,33,9,18,19],[57,53,14,16,16],[85,60,29,12,13],[94,57,35,0,0]]);
+  sweep([[12,21,5,0,0],[35,33,9,18,19],[57,52,18,16,16],[82,55,35,12,13],[90,51,43,0,0]]);
   for(let i=0;i<4;i++){
-    const x=(i-1.5)*22, l=[51,65,74,72][i], bend=43-i*7, w=i===0?10:11;
+    const x=(i-1.5)*22, l=[48,62,72,70][i], bend=48-i*7, w=i===0?10:11;
     const base=[80,84,85,82][i];
     sweep([[base-18,x*.8,1,0,0],[base-3,x,2,w+1,13],
-      [base+l*.51,x*1.06,3+bend*.22,w,12],
-      [base+l-6,x*1.08,bend-8,w-1,10],[base+l,x*1.07,bend,0,0]]);
+      [base+l*.56,x*1.04,3+bend*.25,w,12],
+      [base+l-5,x*1.13,bend-9,w-1,10],[base+l,x*1.12,bend,0,0]]);
   }
   return hand;
 }
@@ -166,6 +166,7 @@ export async function loadFigures({scene, bands, cap = 600}) {
     // define the head's own horizontal axis, including its initial yaw.
     const mask=new Float32Array(n*3);
     const eyes=[];
+    const neckBand=new THREE.Vector2(2,3);
     for(let i=0;i<source;i++) if(cols[4*i]===97 && cols[4*i+1]===89 && tex[i*4+1]>1.25) eyes.push(i);
     eyes.sort((a,b)=>tex[4*a]-tex[4*b]);
     const hair=new THREE.Color();
@@ -173,38 +174,59 @@ export async function loadFigures({scene, bands, cap = 600}) {
       const l=4*eyes[0],r=4*eyes.at(-1),dx=tex[r]-tex[l],dz=tex[r+2]-tex[l+2];
       const width=Math.hypot(dx,dz)||1;
       const eyeY=Math.min(...eyes.map(i=>tex[4*i+1]));
+      // Blend through the collar in rest space so a stride cannot shift the joint.
+      neckBand.set(eyeY-(older ? .126:.18),eyeY-(older ? .082:.116));
       for(let i=0;i<source;i++) {
         const x=tex[4*i]-(tex[l]+tex[r])*.5,z=tex[4*i+2]-(tex[l+2]+tex[r+2])*.5;
         mask.set([(x*dx+z*dz)*1.22/width,(tex[4*i+1]-eyeY)*1.16,(z*dx-x*dz)*1.22/width],i*3);
       }
       // Curve the projecting fringe back toward the cheeks. Apply the
       // same rest-space correction along each pose's own forward axis.
-      const fringe=[];
+      const fit=[];
       for(let i=0;i<source;i++){
+        const x=mask[3*i], y=mask[3*i+1], z=mask[3*i+2];
+        if(cols[4*i+3]===1 && y<-.036 && y>-.255 && Math.abs(x)<.21){
+          // The oversized heads were scaled down less at the chin than
+          // at the eyes. Round the jaw into the neck without moving lips.
+          const jaw=THREE.MathUtils.smoothstep(-y,.036,older ? .097 : .138);
+          const collar=1-THREE.MathUtils.smoothstep(-y,older ? .103 : .14,older ? .139 : .195);
+          const weight=jaw*collar*THREE.MathUtils.smoothstep(z,-.24,-.07);
+          const side=Math.min(1,Math.abs(x)/.17);
+          const pull=weight*(Math.max(0,z+.006)*.74+.012*side);
+          const narrow=weight*x*(.09+.105*side);
+          const lift=weight*(.004+.014*side*side);
+          fit.push({i,pull:pull/1.22,narrow:narrow/1.22,drop:-lift});
+          mask[3*i]-=narrow;
+          mask[3*i+1]+=lift*1.16;
+          mask[3*i+2]-=pull;
+        }
         const rgb=cols[4*i]*65536+cols[4*i+1]*256+cols[4*i+2];
         if(!hairPalette.has(rgb) || tex[4*i+1]<1.25)continue;
         hair.setHex(rgb);
-        const x=mask[3*i], y=mask[3*i+1], z=mask[3*i+2];
         if(z<.01 || y>.24 || ch.name==='OldClassy_Male')continue;
-        const pull=(z-.01)*(.33+.46*THREE.MathUtils.smoothstep(Math.abs(x),.06,.18));
-        const drop=pull*.38*THREE.MathUtils.smoothstep(y,.05,.16);
-        fringe.push({i,pull:pull/1.22,drop});
+        const pull=(z-.01)*(.56+.31*THREE.MathUtils.smoothstep(Math.abs(x),.06,.18));
+        const drop=pull*.30*THREE.MathUtils.smoothstep(y,.05,.16);
+        fit.push({i,pull:pull/1.22,drop,narrow:0});
         mask[3*i+2]-=pull;
         mask[3*i+1]-=drop*1.16;
       }
       for(let frame=0;frame<F;frame++){
         const at=frame*n*4;
         const x=tex[at+r]-tex[at+l], z=tex[at+r+2]-tex[at+l+2], w=Math.hypot(x,z)||1;
-        for(const {i,pull,drop} of fringe){
+        for(const {i,pull,drop,narrow} of fit){
           const j=at+4*i;
-          tex[j]+=pull*z/w;
+          tex[j]+=(pull*z-narrow*x)/w;
           tex[j+1]-=drop;
-          tex[j+2]-=pull*x/w;
+          tex[j+2]-=(pull*x+narrow*z)/w;
         }
       }
     }
     smoothPoses(tex,n,F);
     const g = new THREE.BufferGeometry();
+    // Eye removal leaves up to 144 skipped vertices at the front. Pin
+    // the indexed draw to zero with a zero-area triangle, or ANGLE can
+    // rebase gl_VertexID on first draw and fetch another triangle's pose.
+    if(indices[0]!==0) indices.unshift(0,0,0);
     g.setIndex(indices);
     g.setAttribute('position', new THREE.BufferAttribute(tex.slice(0, n * 4).filter((_, i) => i % 4 !== 3), 3));
     const colour = new Float32Array(n * 3), role = new Float32Array(n);
@@ -237,17 +259,20 @@ export async function loadFigures({scene, bands, cap = 600}) {
     g.setAttribute('aRole', new THREE.BufferAttribute(role, 1));
 
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.2);
-    const phase = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    const phase = new THREE.InstancedBufferAttribute(new Float32Array(cap*4), 4);
     const skin = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     const shirt = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     for (const [k, a] of [['iPhase', phase], ['iSkin', skin], ['iShirt', shirt]]) { a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); }
-    const uniforms = {posTex: {value: posTex}, nVerts: {value: n}, frames: {value: F}};
+    const uniforms = {neckBand:{value:neckBand}, posTex: {value: posTex}, nVerts: {value: n}, frames: {value: F}};
     // The pose: the two baked frames either side of the walker's phase, blended.
     const pose = `
-      float fr = fract(iPhase) * frames; int f0 = int(floor(fr)); int f1 = int(mod(float(f0 + 1), frames)); float ft = fract(fr);
+      float fr = fract(iPhase.x) * frames; int f0 = int(floor(fr)); int f1 = int(mod(float(f0 + 1), frames)); float ft = fract(fr);
       int i0 = f0 * nVerts + gl_VertexID, i1 = f1 * nVerts + gl_VertexID;
-      vec3 transformed = mix(texelFetch(posTex, ivec2(i0 % ${TEXW}, i0 / ${TEXW}), 0).xyz, texelFetch(posTex, ivec2(i1 % ${TEXW}, i1 / ${TEXW}), 0).xyz, ft);`;
-    const head = 'uniform sampler2D posTex; uniform int nVerts; uniform float frames; attribute float iPhase;\n';
+      vec3 transformed = mix(texelFetch(posTex, ivec2(i0 % ${TEXW}, i0 / ${TEXW}), 0).xyz, texelFetch(posTex, ivec2(i1 % ${TEXW}, i1 / ${TEXW}), 0).xyz, ft);
+      vec2 yaw=iPhase.yz*smoothstep(neckBand.x,neckBand.y,position.y);
+      mat2 turn=mat2(1.+yaw.y,-yaw.x,yaw.x,1.+yaw.y);
+      transformed.xz=turn*transformed.xz;`;
+    const head = 'uniform sampler2D posTex; uniform int nVerts; uniform float frames; uniform vec2 neckBand; attribute vec4 iPhase;\n';
     // Both sides: the pack's figures are double-sided, open in places (hair, cuffs, collars); drawn
     // front-only, their backs left holes and the shapes looked torn (the owner: "must have a complete shape").
     const mat = new THREE.MeshToonMaterial({gradientMap: bands || null, vertexColors: true, side: THREE.DoubleSide});
@@ -257,17 +282,18 @@ export async function loadFigures({scene, bands, cap = 600}) {
         parting:{value:which%3===0?-.045:.052}, fillScalp:{value:!ch.name.startsWith('Suit')}});
       s.vertexShader = head + `vec3 decodePose(float f){
         return (vec3(floor(f/65536.),mod(floor(f/256.),256.),mod(f,256.))-128.)/127.;
-      }` + 'attribute vec3 aFace; varying vec3 vFace; varying vec3 vCloth; attribute float aRole; attribute vec3 iSkin, iShirt;\n' + s.vertexShader
+      }` + 'attribute vec3 aFace; varying float vBlink; varying vec3 vFace; varying vec4 vCloth; attribute float aRole; attribute vec3 iSkin, iShirt;\n' + s.vertexShader
         .replace('#include <beginnormal_vertex>', pose+`
           vec3 a=decodePose(texelFetch(posTex,ivec2(i0 % ${TEXW},i0 / ${TEXW}),0).w);
           vec3 b=decodePose(texelFetch(posTex,ivec2(i1 % ${TEXW},i1 / ${TEXW}),0).w);
-          vec3 objectNormal=normalize(mix(a,b,ft)+vec3(0.,.00001,0.));`)
+          vec3 objectNormal=normalize(mix(a,b,ft)+vec3(0.,.00001,0.));
+          objectNormal.xz=turn*objectNormal.xz;`)
         .replace('#include <begin_vertex>', '')
         .replace('#include <color_vertex>', `#include <color_vertex>
-          vFace=aFace;
-          vCloth=vec3(position.y,aRole,position.x);
+          vFace=aFace; vBlink=iPhase.w;
+          vCloth=vec4(position.y,aRole,position.xz);
           if (aRole > .5 && aRole < 1.5) vColor = iSkin; else if (aRole > 1.5) vColor *= iShirt;`);
-      s.fragmentShader='uniform float clothStyle, parting; uniform bool fillScalp; uniform vec3 hairInk; varying vec3 vFace; varying vec3 vCloth;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      s.fragmentShader='uniform float clothStyle, parting; uniform bool fillScalp; uniform vec3 hairInk; varying float vBlink; varying vec3 vFace; varying vec4 vCloth;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
         // Fill the gaps between sculpted locks with a close-cropped
         // underlayer. The hairline descends at the temples and nape.
         if(fillScalp && vCloth.y>.5 && vCloth.y<1.2 && vFace.y>-.06 && vCloth.x>1.23){
@@ -299,26 +325,36 @@ export async function loadFigures({scene, bands, cap = 600}) {
           float cheek=1.-smoothstep(.0,.055,length((uv-vec2(.091,-.012))*vec2(.85,1.3)));
           float nose=1.-smoothstep(.003,.018,length((uv-vec2(.0,-.018))*vec2(.8,1.5)));
           diffuseColor.rgb*=mix(vec3(1.),vec3(1.,.52,.45),cheek*.65+nose*.77);
-          vec2 eye=uv-vec2(.071,.037);
+          float expression=sin(31.*parting+clothStyle*1.8);
+          vec2 eye=uv-vec2(.071+.003*expression,.037);
           vec3 ink=vec3(.038,.021,.016);
-          float iris=length(eye*vec2(1.,.81));
-          float lid=abs(eye.y-.019+17.*eye.x*eye.x);
+          float iris=length(eye*vec2(1.,(.85+.09*expression)/max(.03,1.-vBlink)));
+          float lid=abs(eye.y-mix(.019,-.003,vBlink)+mix(17.,-7.,vBlink)*eye.x*eye.x);
           float lash=(1.-smoothstep(.002,.005+aa,lid))*(1.-smoothstep(.014,.023,abs(eye.x)));
           float glint=1.-smoothstep(.002,.005+aa,length(eye-vec2(-.005*sign(vFace.x),.008)));
           vec3 pupil=ink+vec3(.12,.052,.018)*smoothstep(.001,.014,-eye.y);
-          diffuseColor.rgb=mix(diffuseColor.rgb,pupil+glint*.88,1.-smoothstep(.015-aa,.015+aa,iris));
+          diffuseColor.rgb=mix(diffuseColor.rgb,pupil+glint*.88,(1.-smoothstep(.015-aa,.015+aa,iris))*(1.-smoothstep(.76,1.,vBlink)));
           diffuseColor.rgb=mix(diffuseColor.rgb,ink,lash);
-          float brow=abs(eye.y-.05+7.*eye.x*eye.x-.09*eye.x);
+          float brow=abs(eye.y-.049-.005*expression+7.*eye.x*eye.x+(.08+.22*expression)*eye.x);
           float width=.006+.001*cos(clothStyle*3.);
           float stroke=(1.-smoothstep(width-aa,width+aa,brow))*(1.-smoothstep(.017,.036,abs(eye.x+.002)));
           diffuseColor.rgb=mix(diffuseColor.rgb,mix(ink,hairInk,.45),stroke);
-          float smile=abs(uv.y+.056-(5.+clothStyle)*uv.x*uv.x);
+          float smile=abs(uv.y+.056-(5.+3.*expression)*uv.x*uv.x-.036*vFace.x);
           float lip=(1.-smoothstep(.002,.005+aa,smile))*(1.-smoothstep(.027,.043,uv.x));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.048,.034),lip);
+          if(clothStyle>2.5){
+            vec2 f=uv-vec2(.093,-.008);
+            float spot=min(length(f),min(length(f-vec2(.016,.006)),length(f+vec2(.013,-.004))));
+            diffuseColor.rgb*=1.-.34*(1.-smoothstep(.002,.004+aa,spot));
+          }
         }
         if(vCloth.y>1.5) {
           float x=vCloth.z+.025,y=vCloth.x;
           vec3 flax=vec3(.86,.76,.58), ink=vec3(.025,.046,.069);
+          // Use bind-pose depth, so the opening and buttons face forward
+          // even while the shoulders twist during a stride.
+          float front=smoothstep(-.015,.055,vCloth.w);
+          vec3 fabric=diffuseColor.rgb;
           float seam=1.-smoothstep(.003,.009,abs(x));
           float button=1.-smoothstep(.008,.013,length(vec2(x,mod(y,.092)-.046)));
           if(clothStyle<.5) {
@@ -326,32 +362,48 @@ export async function loadFigures({scene, bands, cap = 600}) {
             float edge=abs(x)-.049-.11*max(0.,y-1.);
             diffuseColor.rgb=mix(flax,diffuseColor.rgb,smoothstep(-.003,.003,edge));
             diffuseColor.rgb=mix(diffuseColor.rgb,ink,1.-smoothstep(.002,.009,abs(edge)));
-            if(abs(x-.118)<.038 && abs(y-1.025)<.041)
-              diffuseColor.rgb=mix(diffuseColor.rgb,flax,y>1.05?.8:.2);
+            vec2 pocket=vec2(abs(x-.115),y-1.025);
+            if(pocket.x<.041 && pocket.y>-.055+.32*pocket.x && pocket.y<.04){
+              diffuseColor.rgb=fabric*(pocket.y>.018 ? 1.45 : .79);
+              if(pocket.x>.036 || pocket.y<-.049+.32*pocket.x) diffuseColor.rgb*=.58;
+              if(length(pocket-vec2(0.,.016))<.007)diffuseColor.rgb=flax;
+            }
+            if(edge>0. && edge<.025 && y>1.04)diffuseColor.rgb=fabric*1.52;
           } else if(clothStyle<1.5) {
-            float stripe=smoothstep(.14,.28,fract(y*13.))*step(.84,y)*step(y,1.14);
+            float stripe=smoothstep(.14,.28,fract((y+.21*x*x)*13.))*step(.84,y)*step(y,1.14);
             diffuseColor.rgb=mix(diffuseColor.rgb,flax,stripe*.76);
             if(y>1.14) diffuseColor.rgb*=.54;
           } else if(clothStyle<2.5) {
             diffuseColor.rgb*=mix(.68,1.15,smoothstep(.84,1.18,y));
             diffuseColor.rgb=mix(diffuseColor.rgb,ink,seam);
-            diffuseColor.rgb=mix(diffuseColor.rgb,flax,button);
+            diffuseColor.rgb=mix(diffuseColor.rgb,flax,button*.85);
+            float collar=abs(x)-.62*(y-1.079);
+            if(y>1.079 && collar>0. && collar<.04)diffuseColor.rgb=fabric*1.55;
             if(abs(x+.11)<.048 && abs(y-1.054)<.01) diffuseColor.rgb=flax;
           } else {
             float strap=1.-smoothstep(.016,.022,abs(x-(y-1.)*.7));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.105,.05),strap);
-            if(abs(y-.97)<.018 && strap>.5) diffuseColor.rgb=flax;
+            float stitch=1.-smoothstep(.001,.003,abs(abs(x-(y-1.)*.7)-.013));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.065,.029)+.14*stitch,strap);
+            if(abs(y-.97)<.018 && strap>.5 && front>.5) diffuseColor.rgb=flax;
           }
+          if(clothStyle<.5 || (clothStyle>1.5 && clothStyle<2.5)){
+            float yoke=abs(y-1.11+.23*x*x);
+            diffuseColor.rgb=mix(fabric*(.78+.22*smoothstep(.0,.008,yoke)),diffuseColor.rgb,front);
+          }
+          float hem=1.-smoothstep(.002,.007,abs(y-.814-.04*x));
+          diffuseColor.rgb*=1.-.24*hem;
         }`);
     };
-    mat.customProgramCacheKey = () => 'people-figures-v5';
+    mat.customProgramCacheKey = () => 'people-figures-v7';
     // The shadow drawn in the same pose (the depth pass has its own shader).
     const depth = new THREE.MeshDepthMaterial({depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide});
     depth.onBeforeCompile = s => { Object.assign(s.uniforms, uniforms); s.vertexShader = head + s.vertexShader.replace('#include <begin_vertex>', pose); };
-    depth.customProgramCacheKey = () => 'people-figures-depth-v1';
+    depth.customProgramCacheKey = () => 'people-figures-depth-v2';
     const mesh = new THREE.InstancedMesh(g, mat, cap);
     mesh.customDepthMaterial = depth;
     mesh.name = `People ${ch.name}`; mesh.frustumCulled = false; mesh.count = 0; mesh.castShadow = true;
+    // Keep zero-count batches visible during loading. Three prepares
+    // both programs here instead of compiling on the first city frame.
     scene.add(mesh);
     people.push({mesh, phase, skin, shirt, n: 0});
   }
@@ -360,13 +412,24 @@ export async function loadFigures({scene, bands, cap = 600}) {
     meshes: people.map(p => p.mesh),
     begin() { for (const p of people) p.n = 0; },
     /** One walker: which figure, facing (yaw's cosine c and sine s), scale, position, walk phase, look. */
-    put(which, c, s, sc, x, y, z, ph, skinPick, shirtPick) {
+    put(which, c, s, sc, x, y, z, ph, skinPick, shirtPick, time=0, seed=0) {
       const p = people[which];
       if (p.n >= cap) return false;
       const i = p.n++, arr = p.mesh.instanceMatrix.array, o = i * 16;
       arr[o] = c * sc; arr[o + 1] = 0; arr[o + 2] = -s * sc; arr[o + 3] = 0; arr[o + 4] = 0; arr[o + 5] = sc; arr[o + 6] = 0; arr[o + 7] = 0;
       arr[o + 8] = s * sc; arr[o + 9] = 0; arr[o + 10] = c * sc; arr[o + 11] = 0; arr[o + 12] = x; arr[o + 13] = y; arr[o + 14] = z; arr[o + 15] = 1;
-      p.phase.array[i] = ph;
+      // Independent clocks keep the gesture off the footfall beat even when
+      // the visible walkers are repacked into different slots each frame.
+      const period=6.8+2*seed, cycle=time/period+seed;
+      const local=(cycle%1)*period, interval=3+1.8*seed;
+      const blink=(time+seed*interval)%interval;
+      const ease=THREE.MathUtils.smoothstep;
+      const angle=(Math.floor(cycle)%2 ? -.34 : .34)*ease(local,.45,.92)*(1-ease(local,1.3,2.1));
+      const data=p.phase.array, j=i*4;
+      data[j]=ph;
+      data[j+1]=Math.sin(angle);
+      data[j+2]=Math.cos(angle)-1;
+      data[j+3]=ease(blink,.018,.094)*(1-ease(blink,.124,.24));
       p.skin.array.set(skins[Math.floor(skinPick * skins.length) % skins.length], i * 3);
       p.shirt.array.set(shirts[Math.floor(shirtPick * shirts.length) % shirts.length], i * 3);
       return true;

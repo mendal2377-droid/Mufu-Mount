@@ -34,10 +34,19 @@ function boxes(list) {
 // times); the large one alone, centred, when there is no small one.
 // Recheck the timetable every second. Only repaint when the displayed
 // minute, stop, line colour or font readiness changes.
-function updateLed(material, big, small, accent) {
+// One off-screen timetable per board. A cancelled pin must leave the
+// current sign alone, and an ETA change must invalidate the prepared copy.
+const incomingLed = new WeakMap();
+function updateLed(material, big, small, accent, prepare = false) {
   const key = JSON.stringify([big, small, accent, document.fonts?.status]);
   if (material.userData.led === key) return;
-  const map = ledTexture(big, small, accent, true);
+  const pending = incomingLed.get(material);
+  const map = pending?.key === key ? pending.map : ledTexture(big, small, accent, true);
+  if (prepare) {
+    incomingLed.set(material, {key, map});
+    return;
+  }
+  if (pending?.map === map) incomingLed.delete(material);
   material.map.dispose();
   material.map = map;
   material.userData.led = key;
@@ -95,6 +104,50 @@ function noteTexture() {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// The nearest station borrows one set of signs from the timetable board.
+// All three faces and the line number share one draw and one canvas.
+export function stationFaces(){
+  function face(width,height,x,y,z,angle,badge=false){
+    const g=new THREE.PlaneGeometry(width,height).rotateY(angle).translate(x,y,z);
+    const uv=g.attributes.uv;
+    for(let i=0;i<uv.count;i++){
+      const u=uv.getX(i),v=uv.getY(i);
+      uv.setXY(i,badge ? (4+120*u)/1024 : u,badge ? (4+120*v)/256 : .5+.5*v);
+    }
+    return g;
+  }
+  return mergeGeometries([
+    face(3.68,.46,0,3.12,2.87,0),
+    ...[-1,1].map(sd=>face(3.25,.405,sd*1.727,2.42,0,sd*Math.PI/2)),
+    face(.32,.32,1.42,2.38,2.71,0,true)
+  ]);
+}
+
+function stationLabels(){
+  const canvas=document.createElement('canvas');
+  canvas.width=1024;canvas.height=256;
+  const g=canvas.getContext('2d'),map=new THREE.CanvasTexture(canvas);
+  map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
+  const mesh=new THREE.Mesh(stationFaces(),new THREE.MeshBasicMaterial({map}));
+  mesh.name='Metro wayfinding';
+  let previous;
+  function paint({line,stop}){
+    const key=[line.id,stop.name,stop.en,document.fonts?.status].join('|');
+    if(previous===key)return;
+    previous=key;
+    g.fillStyle='#102e38';g.fillRect(0,0,1024,256);
+    g.fillStyle=line.colour||'#485465';
+    g.fillRect(0,0,128,256);g.fillRect(128,119,896,9);
+    g.textAlign='center';g.textBaseline='middle';g.fillStyle='white';
+    g.font='bold 90px sans-serif';g.fillText(line.ref,64,192,112);
+    g.font='bold 84px sans-serif';g.fillText('M',64,66);
+    g.font='bold 74px "Microsoft YaHei",sans-serif';g.fillText(stop.name,340,64,365);
+    g.font='600 54px sans-serif';g.fillText(stop.en||line.en,778,65,440);
+    map.needsUpdate=true;
+  }
+  return {mesh,paint};
 }
 
 export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface, nearest}) {
@@ -303,23 +356,32 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
   // The entrance (the owner's design notes, 1 November): a glass pavilion open at the front, stairs
   // going down into the dark inside, the line's colour round the roof, and an LED screen set into
   // the lintel over the doorway. Local frame: the doorway faces +z (along the line).
-  const steps = Array.from({length: 8}, (_, k) => {
-    const c = new THREE.Color(0x9aa0a4).lerp(new THREE.Color(0x30353a), k / 7).getHex();
-    return [2.9, .03, .07, 0, .19, 2.05 - k * .55, c];
+  // The pavement is continuous under the model. Compress the descent
+  // within the plinth, fading each tread into the dark rear opening.
+  const steps = Array.from({length: 9}, (_, k) => {
+    const c = new THREE.Color(0x90989a).lerp(new THREE.Color(0x101c25), k / 8).getHex();
+    return [2.96, .05, .46, 0, .37-k*.025, 1.88-k*.5, c];
   });
   const entranceGeo = boxes([
     [3.6, .16, 5.4, 0, .08, 0, 0x9a9690],                                                  // granite plinth
     [3.4, 2.6, .14, 0, 1.3, -2.53, 0xdcdfe0],                                              // back wall
     ...[-1, 1].flatMap(sd => [
-      [.06, 2.16, 4.9, sd * 1.66, 1.26, -.1, 0x9fbccb],                                    // glass sides
+      [.18, .58, 5.1, sd*1.66, .35, 0, 0x526671],
+      [.22, .09, 5.1, sd*1.66, .68, 0, 0xded6bf],
+      [.12, .42, 5.1, sd*1.66, 2.42, 0, 0x243b46],
+      ...[-1.24,0,1.24].map(z=>[.09,1.6,.07,sd*1.66,1.45,z,0x324e59]),
       [.14, 2.6, .14, sd * 1.66, 1.3, 2.53, 0x5d6670], [.14, 2.6, .14, sd * 1.66, 1.3, -2.53, 0x5d6670],
       [.05, .05, 4.4, sd * 1.32, 1.0, -.05, 0xc8cdd0],                                     // handrails
       [.05, .85, .05, sd * 1.32, .58, 2.0, 0xc8cdd0], [.05, .85, .05, sd * 1.32, .58, -2.0, 0xc8cdd0],
     ]),
-    [3.9, .16, 5.8, 0, 2.72, 0, 0xf2f2ee],                                                 // roof
+    [3.9, .16, 5.8, 0, 2.72, 0, 0xf2f2ee],
+    [4.12,.09,6.08,0,2.84,0,0x223c46],
+    [3.72,.13,5.7,0,2.95,0,0x789698],
+    [3.2,.23,.64,0,.285,2.42,0xb3b5ad],
+    [3.1,.02,.11,0,.41,2.22,0xf1b442],
     [3.4, .52, .16, 0, 2.38, 2.6, 0x23282c],                                               // lintel, the LED's housing
     [3.0, .02, 4.6, 0, .17, -.1, 0x30353a],                                                // stairwell floor
-    [3.0, 1.0, .05, 0, .67, -2.42, 0x121518],                                              // dark at the stairs' foot
+    [3.0, 2.37, .05, 0, 1.33, -2.42, 0x121b22],
     ...steps,
   ]);
   const bandGeo = boxes([[3.94, .15, .05, 0, 2.72, 2.92, 0xffffff], [3.94, .15, .05, 0, 2.72, -2.92, 0xffffff],
@@ -336,6 +398,10 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
     });
   }
   const entranceMesh = new THREE.InstancedMesh(entranceGeo, toon({vertexColors: true}), Math.max(1, entrances.length));
+  const sides=new THREE.InstancedMesh(mergeGeometries([-1,1].map(sd=>
+    new THREE.PlaneGeometry(5,1.56).rotateY(sd*Math.PI/2).translate(sd*1.66,1.47,0)
+  )),glassMat,Math.max(1,entrances.length));
+  sides.name='Metro glazing';
   // Every LED shows the network's name until the walker comes near; the nearest one is overlaid
   // with its own station and times (updateBoard).
   const LED = {w: 2.7, h: .36, at: new THREE.Vector3(0, 2.38, 2.685)};
@@ -348,10 +414,12 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
     dummy.position.set(e.spot[0], e.y, e.spot[1]); dummy.rotation.set(0, r.hs[k], 0); dummy.updateMatrix();
     e.matrix = dummy.matrix.clone();
     entranceMesh.setMatrixAt(i, dummy.matrix); bandMesh.setMatrixAt(i, dummy.matrix); ledMesh.setMatrixAt(i, dummy.matrix);
+    sides.setMatrixAt(i,dummy.matrix);
     bandMesh.setColorAt(i, e.line.colour3);
   });
   entranceMesh.count = bandMesh.count = ledMesh.count = entrances.length;
-  scene.add(entranceMesh, bandMesh, ledMesh);
+  sides.count=entrances.length;
+  scene.add(entranceMesh, bandMesh, ledMesh,sides);
 
   // The line, drawn through the city during a ride (it runs underground): a ribbon in its colour
   // seen through the buildings, and a six-car train on it.
@@ -465,15 +533,22 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
   const busBoard = new THREE.Mesh(new THREE.PlaneGeometry(BUS_LED.w, BUS_LED.h).translate(BUS_LED.at.x, BUS_LED.at.y, BUS_LED.at.z + .004), busBoardMat);
   busBoard.matrixAutoUpdate = false; busBoard.visible = false; scene.add(busBoard);
   let busBoardAt = null, busBoardClock = 0;
-  function updateBusBoard(dt, x, z) {
+  function nearbyBoard(items, x, z) {
     let best = null, bd = 45;
-    for (const st of stopsAll) { const d = Math.hypot(st.spot[0] - x, st.spot[1] - z); if (d < bd) { bd = d; best = st; } }
+    for (const st of items) { const d = Math.hypot(st.spot[0] - x, st.spot[1] - z); if (d < bd) { bd = d; best = st; } }
+    return best;
+  }
+  function updateBusBoard(dt, x, z) {
+    const best = nearbyBoard(stopsAll,x,z);
     busBoard.visible = !!best && !bus;
     if (!busBoard.visible) { busBoardAt = null; return; }
     busBoardClock -= dt;
     if (best === busBoardAt && busBoardClock > 0) return;
     busBoardAt = best; busBoardClock = 1;
     busBoard.matrix.copy(best.matrix);
+    paintBus(best);
+  }
+  function paintBus(best, prepare = false) {
     // Each line calling here, each way: "34路 → 中山门 2 min".
     const min = t => (t < 60 ? '<1' : Math.round(t / 60)) + ' min';
     const parts = [];
@@ -486,7 +561,7 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
         parts.push(`${line.ref} → ${end.en || end.name} ${min(eta[runIdx])}`);
       }
     }
-    updateLed(busBoardMat, `${best.en || best.name}  ${best.name}`, parts.length ? 'Bus  ' + parts.join('   ') : 'No bus now', '#2f8f5b');
+    updateLed(busBoardMat, `${best.en || best.name}  ${best.name}`, parts.length ? 'Bus  ' + parts.join('   ') : 'No bus now', '#2f8f5b', prepare);
   }
 
   // The nearest entrance's LED (within 45 m): this station's name, large, and each line's next
@@ -495,23 +570,47 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
   const boardMat = new THREE.MeshBasicMaterial({map: ledTexture('', '')});
   const board = new THREE.Mesh(new THREE.PlaneGeometry(LED.w, LED.h).translate(LED.at.x, LED.at.y, LED.at.z + .004), boardMat);
   board.matrixAutoUpdate = false; board.visible = false; scene.add(board);
+  const signs=stationLabels();
+  // Keep even this single nearby pavilion on the warmed instanced shader.
+  // The non-instanced toon variant compiled on first arrival at Xinjiekou.
+  const trim=new THREE.InstancedMesh(boxes([
+    [3.76,.51,.16,0,3.12,2.78,0x183244],
+    [3.66,.055,.18,0,3.39,2.78,0xdfd4b6],
+    [3.32,.38,.28,0,.175,2.86,0x8a9295],
+    [3.45,.31,.28,0,.135,3.14,0xb5b6af],
+    ...[-1.8,-.6,.6,1.8].map(z=>[3.75,.06,.09,0,3.02,z,0x405d67]),
+    ...Array.from({length:19},(_,i)=>[.094,.025,.26,(i-9)*.14,.411,2.49,0xe3ad3b]),
+    ...[-1,1].flatMap(sd=>[
+      [.23,2.54,.24,sd*1.66,1.29,2.55,0x28414b],
+      [.31,.64,.33,sd*1.66,.32,2.55,0x778487],
+      [.055,1.24,.04,sd*1.66,1.37,2.69,0xffdf9b],
+      [.09,.055,4.7,sd*1.12,2.59,0,0xffe6ad],
+      [.07,.08,5,sd*1.67,1.24,0,0xe5dfcc],
+    ])
+  ]),entranceMesh.material,1);
+  trim.name='Metro entrance trim';
+  board.add(trim,signs.mesh);
   const noteMat = new THREE.MeshBasicMaterial({map: noteTexture(), transparent: true, opacity: 0, depthWrite: false});
   const note = new THREE.Mesh(new THREE.PlaneGeometry(1.5, .42), noteMat);
   note.visible = false; note.renderOrder = 5; scene.add(note);
   const local = new THREE.Vector3(), inverse = new THREE.Matrix4();
   let boardAt = null, boardClock = 0;
+  function paintMetro(best, prepare = false) {
+    const here = entrances.filter(e => e.stop.osm === best.stop.osm);
+    const times = here.map(e => { const w = nextTrain(e.line, e.stop); return `Line ${e.line.ref} · ${w < 60 ? '<1' : Math.round(w / 60)} min`; });
+    updateLed(boardMat, `${best.stop.en || best.stop.name}  ${best.stop.name}`, 'Next train   ' + times.join('     '), best.line.colour, prepare);
+  }
   function updateBoard(dt, x, z) {
-    let best = null, bd = 45;
-    for (const e of entrances) { const d = Math.hypot(e.spot[0] - x, e.spot[1] - z); if (d < bd) { bd = d; best = e; } }
+    const best = nearbyBoard(entrances,x,z);
     board.visible = !!best && !metro && !carriage.active;
     if (!board.visible) { boardAt = null; note.visible = false; noteMat.opacity = 0; return; }
     boardClock -= dt;
     if (best !== boardAt || boardClock <= 0) {
       boardAt = best; boardClock = 1;
       board.matrix.copy(best.matrix);
-      const here = entrances.filter(e => e.stop.osm === best.stop.osm);
-      const times = here.map(e => { const w = nextTrain(e.line, e.stop); return `Line ${e.line.ref} · ${w < 60 ? '<1' : Math.round(w / 60)} min`; });
-      updateLed(boardMat, `${best.stop.en || best.stop.name}  ${best.stop.name}`, 'Next train   ' + times.join('     '), best.line.colour);
+      board.matrixWorldNeedsUpdate=true;
+      signs.paint(best);
+      paintMetro(best);
     }
     // The enter note: in the doorway, at eye height, while the walker stands within about 8 m in
     // front of it.
@@ -684,6 +783,11 @@ export async function loadTransit(base, {scene, bands, heightAt, roadAt, surface
     get busRide() { return bus; },
     get metroRide() { return metro; },
     get waiting() { return wait; },
+    prepareArrival([x,,z]) {
+      const station = nearbyBoard(entrances,x,z), stop = nearbyBoard(stopsAll,x,z);
+      if (station) paintMetro(station,true);
+      if (stop) paintBus(stop,true);
+    },
     // above: the camera's height over the ground under it, for the x-ray's fade.
     update(dt, night = 0, above = 0, walker = null, camera = null) {
       if (camera) eye.copy(camera.position);

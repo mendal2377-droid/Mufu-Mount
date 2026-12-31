@@ -89,6 +89,7 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
   scene.add(hemi,sun,sun.target);
   const cityRain=rain.clone(),citySnow=snow.clone();scene.add(cityRain,citySnow);
   const worlds={};
+  let villageArrival=false;
   let world=null,worldBounds=null,lastSeatHint=-10,lastLanternHint=-30,worldSkip=false,lastWeather={};
   // The home page opens on Tiny Nanjing (the 'core' world) seen from the air, once it has loaded;
   // until then, and if it fails, the illustrated atlas stands in. Pins sit on their true positions.
@@ -141,7 +142,7 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
   loading.oncancel=e=>{e.preventDefault();back.click();};
   async function arrive(p,opts){
     const token=visit;
-    loading.querySelector('strong').textContent=p.name+' · '+p.zh;
+    loading.querySelector('strong').textContent=opts.spawn==='wutang'?'Wutang Square · 五塘广场':p.name+' · '+p.zh;
     const status=loading.querySelector('p');
     status.textContent=opts.walk?'Preparing the mountain paths…':'Preparing the streets…';
     retry.hidden=true;
@@ -176,6 +177,7 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
       const scenery=w.stream.ensure(feet);
       w.nav?.prepareArrival(feet);
       w.preparePinTrees(feet);
+      w.transit?.prepareArrival(feet);
       await scenery;
     }
     if(token!==visit||!active||state.overview||selected!==p)return;
@@ -223,14 +225,17 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
     worldBounds=clip?new THREE.Box3(new THREE.Vector3(clip[0]-150,-60,clip[2]-150),new THREE.Vector3(clip[1]+150,700,clip[3]+150))
       :new THREE.Box3(new THREE.Vector3(Math.min(...grids.map(g=>g.x0))-150,-60,Math.min(...grids.map(g=>-(g.y0+g.ny*(g.cell||w.meta.walk.cell))))-150),
         new THREE.Vector3(Math.max(...grids.map(g=>g.x0+g.nx*(g.cell||w.meta.walk.cell)))+150,700,Math.max(...grids.map(g=>-g.y0))+150));
-    const s=w.spawn(opts.spawn||WORLDS[p.id].spawn);setArrivalCamera(camera,s.position,s.look);camera.near=.1;camera.updateProjectionMatrix();
+    const s=w.spawn(opts.spawn||WORLDS[p.id].spawn);
+    villageArrival=opts.spawn==='wutang';
+    if(villageArrival)s.look=[-1168,s.position[1],-7655];
+    setArrivalCamera(camera,s.position,s.look);camera.near=.1;camera.updateProjectionMatrix();
     // The local city landing is already walkable. A high descent here would
     // show distant streets that are still streaming and cost another 15 s.
     titleCard.hide();quiet.wake();
     $('#walk-camera').hidden=false;
     try{storage?.setItem('nanjing-last-place',p.id);}catch{}
     if(opts.drop && !w.expand && !matchMedia('(prefers-reduced-motion: reduce)').matches){w.startGlide(s);toast(`${p.name} ${p.zh} · gliding in · any key to land`);}
-    else{w.placeAt(s);titleCard.show(p,w.body);walkHint();}
+    else{w.placeAt(s);titleCard.show(villageArrival ? {id:'wutang',name:'Wutang Square',zh:'五塘广场'} : p,w.body);walkHint();}
   }
   const bounds=new THREE.Box3().setFromPoints(built.rings.flat().map(p=>new THREE.Vector3(...p))).expandByScalar(500);
   const $=s=>document.querySelector(s),records=[];
@@ -441,7 +446,14 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
       const about=document.createElement('p');about.textContent=j.about;
       const ol=document.createElement(j.ordered?'ol':'ul');
       for(const s of j.steps){const li=document.createElement('li');li.textContent=s.en;if(s.done)li.className='done';ol.append(li);}
-      card.append(h,about,ol);grid.append(card);}
+      card.append(h,about,ol);
+      if(j.id==='wutang'){
+        const start=document.createElement('button');
+        start.textContent='Start at Wutang Square · 五塘广场';
+        start.onclick=()=>{api.journeys(false);api.enter('mufu',{spawn:'wutang'});};
+        card.append(start);
+      }
+      grid.append(card);}
   }
   function renderPassport(){
     const grid=$('#passport-grid');if(!grid)return;
@@ -574,9 +586,13 @@ export async function createNanjing({entry,camera,orbit,controls,postfx,state,sh
     const jn=world.journeys;
     if(jn){const tr=world.transit,bus=tr?.busRide,metro=tr?.metroRide,at=bus?.b.p.x!==undefined?bus.b.p:world.body;
       for(const e of jn.update({x:at.x,n:-at.z,y:world.body.y,way:world.riding?'boat':world.vehicle,bus:bus?.b.line.id||null,metro:metro?.line.id||null,s:metro?.s})){
+        // The hike and village walk share a starting point. Credit both,
+        // but let the chosen walk keep the arrival prompt.
+        if(villageArrival && e.journey.id==='mufu' && e.step===0)continue;
         const v=jn.view().find(j=>j.id===e.journey.id);lastSeatHint=t;lastLanternHint=t;
         toast(e.finished?`Journey complete · ${e.journey.en} · ${jn.count()} of ${jn.list.length} made`:`Journey · ${e.journey.en} · ${e.journey.steps[e.step].en} ✓ (${v.done} of ${v.total})`);
-        if($('#city-journeys').open)renderJourneys();}}
+        if($('#city-journeys').open)renderJourneys();}
+      villageArrival=false;}
     // Off at a stop (set once per world): say where, and whether it is the end of the line. Bus 34
     // runs on from Zhongshan Gate to the Mausoleum on Purple Mountain, in the city itself.
     if(world.transit&&!world.onAlight)world.onAlight=(st,last,line)=>{camera.rotation.set(-.12,world.heading+Math.PI,0,'YXZ');

@@ -23,6 +23,38 @@ export const STREET_DAY = [.03, .02, .01, .01, .01, .03, .12, .35, .55, .5, .55,
 export const RADIUS = 300;
 const CAP = 4000, FADE = 2, FIG_R = 90;   // FIG_R: metres within which walkers are the walking figures
 
+// Round each corner over at most half of either adjoining segment.
+// The lateral offset follows the same turn in both travel directions.
+export function walkPoint(w,d,dir,side,out){
+  const {pts,cum}=w;
+  let lo=0,hi=cum.length-1;
+  while(hi-lo>1){const mid=(lo+hi)>>1;if(cum[mid]<=d)lo=mid;else hi=mid;}
+  const a=pts[lo],b=pts[hi],len=cum[hi]-cum[lo]||1;
+  let dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+  let x=a[0]+dx*(d-cum[lo]),z=a[1]+dz*(d-cum[lo]);
+  const j=d-cum[lo]<len*.5?lo:hi;
+  if(j>0 && j<pts.length-1 && Math.abs(d-cum[j])<1.6){
+    const before=cum[j]-cum[j-1],after=cum[j+1]-cum[j];
+    const r=Math.min(1.6,before*.5,after*.5),offset=d-cum[j];
+    if(Math.abs(offset)<r){
+      const p=pts[j],u=(offset+r)/(2*r),v=1-u;
+      const ax=(p[0]-pts[j-1][0])/before,az=(p[1]-pts[j-1][1])/before;
+      const bx=(pts[j+1][0]-p[0])/after,bz=(pts[j+1][1]-p[1])/after;
+      x=p[0]+r*(u*u*bx-v*v*ax);
+      z=p[1]+r*(u*u*bz-v*v*az);
+      dx=v*ax+u*bx;dz=v*az+u*bz;
+      const length=Math.hypot(dx,dz);
+      // Blend the offset through a hairpin instead of swinging a walker
+      // across the entire street as the tangent reverses.
+      x-=dz*side*dir;z+=dx*side*dir;side=0;
+      if(length>1e-6){dx/=length;dz/=length;}else{dx=bx;dz=bz;}
+    }
+  }
+  out.fx=dx*dir;out.fz=dz*dir;
+  out.x=x-out.fz*side;out.z=z+out.fx*side;
+  return out;
+}
+
 // The landmark worlds' sites (public/scenes/<id>/paths.json, tools/world-paths.py): the most walkers a
 // kilometre of a site's ways carry at its busiest hour, before the calmer setting: ours, so a site
 // with little mapped way (Niushou's plaza) is not packed shoulder to shoulder.
@@ -82,7 +114,8 @@ export async function createWorldPeople({world, lite = null}) {
   const sites = data.sites || null;   // the landmark worlds'; the city's file has none (park = Xuanwu Lake)
   const ways = data.ways.map(([k, park, flat], index) => {
     const pts = [];
-    for (let i = 0; i < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]);
+    for (let i = 0; i < flat.length; i += 2)
+      if(!i || flat[i]!==flat[i-2] || flat[i+1]!==flat[i-1])pts.push([flat[i], flat[i + 1]]);
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
@@ -124,6 +157,7 @@ export async function createWorldPeople({world, lite = null}) {
     arr[o + 4] = s * sn * sc; arr[o + 5] = cw * sc; arr[o + 6] = c * sn * sc; arr[o + 7] = 0;
     arr[o + 8] = s * cw * sc; arr[o + 9] = -sn * sc; arr[o + 10] = c * cw * sc; arr[o + 11] = 0;
     arr[o + 12] = x + c * hx * sc; arr[o + 13] = y + .95 * sc; arr[o + 14] = z - s * hx * sc; arr[o + 15] = 1; };
+  const point={};
   const people = {
     ways, lakeKm, stats: {people: 0}, figures: null,   // figures: once loaded, for the tests' line-up
     cull: true,          // draw only those in or near the camera's view (tests that count every walker set it false)
@@ -151,11 +185,9 @@ export async function createWorldPeople({world, lite = null}) {
           const fade = Math.min(1, Math.max(0, Math.min(u + FADE, w.length + FADE - u) / FADE));
           if (fade <= 0) continue;
           const d = Math.max(0, Math.min(w.length, dir > 0 ? u : w.length - u));
-          let lo = 0, hi = w.cum.length - 1;
-          while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (w.cum[mid] <= d) lo = mid; else hi = mid; }
-          const a = w.pts[lo], b = w.pts[hi], seg = w.cum[hi] - w.cum[lo] || 1, k = (d - w.cum[lo]) / seg;
-          const fx = (b[0] - a[0]) / seg * dir, fz = (b[1] - a[1]) / seg * dir, side = (hash(i, seed + 4) - .5) * width;
-          let x = a[0] + (b[0] - a[0]) * k - fz * side, z = a[1] + (b[1] - a[1]) * k + fx * side;
+          if(w.length===0)continue;
+          const {fx,fz}=walkPoint(w,d,dir,(hash(i,seed+4)-.5)*width,point);
+          let {x,z}=point;
           // Personal space: a walker whose way passes within SPACE of the visitor steps round them
           // (drawn pushed out to that distance). The landing spots are where the strolls between them
           // meet, and arrivals landed in a little crowd (the first-visit walk, 13 Dec).
@@ -166,14 +198,18 @@ export async function createWorldPeople({world, lite = null}) {
           const y = world.ground(x, z) ?? world.grid.height(x, z);
           if (y == null) continue;
           // Facing (fx, fz): yaw's cosine and sine are fz and fx.
-          const sc = (.92 + .16 * hash(i, seed + 5)) * fade, swing = Math.sin(u / .7 * Math.PI) * .45;
+          const height=.92+.16*hash(i,seed+5),sc=height*fade;
+          // Shorter legs take more steps over the same distance. Keep the
+          // phase continuous when the detailed figure changes to a proxy.
+          const phase=u/(STRIDE*height)+hash(i,seed+12);
           // Within FIG_R a walking figure, chosen per walker, its step from the metres it has walked (one
           // baked cycle a STRIDE); Light keeps these only within 18 m, then the simple figure (1,500 triangles
           // and a shadow each for 750 walkers at the lake would double the frame's triangles).
           if (useFig && dx * dx + dz * dz < figureRadius * figureRadius &&
-              figures.put(Math.floor(hash(i, seed + 9) * figures.count), fz, fx, sc, x, y, z, u / STRIDE + hash(i, seed + 12), hash(i, seed + 10), hash(i, seed + 11))) {
+              figures.put(Math.floor(hash(i, seed + 9) * figures.count), fz, fx, sc, x, y, z, phase, hash(i, seed + 10), hash(i, seed + 11), t, hash(i, seed + 13))) {
             figs++;
           } else {
+            const swing=Math.sin(phase*2*Math.PI)*.45;
             put(bA, nc, fz, fx, sc, x, y, z); put(hA, nc, fz, fx, sc, x, y, z);
             putLeg(lA, nc, fz, fx, sc, x, y, z, -.09, swing); putLeg(rA, nc, fz, fx, sc, x, y, z, .09, -swing);
             const co = COATS[Math.floor(hash(i, seed + 6) * COATS.length)], tr = TROUSERS[Math.floor(hash(i, seed + 8) * TROUSERS.length)];

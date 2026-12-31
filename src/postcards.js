@@ -45,6 +45,8 @@ export const POSTCARDS = [
   {id: 'xinjiekou', place: 'zifeng', title: 'Xinjiekou', at: {core: 'xinjiekou'}},
   {id: 'gulou', place: 'zifeng', title: 'Gulou, below Zifeng', at: {core: 'gulou'}},
   {id: 'mufu', place: 'mufu', title: 'Mufu Mountain', at: {core: 'mufu'}},
+  {id: 'wutang-square', place: 'mufu', title: 'Wutang Square · 五塘广场', at: {core: {at: [-1065,-7860], look: [-1090,-7850]}}},
+  {id: 'wutang-village', place: 'mufu', title: 'Wutang Village · 五塘村', at: {core: {at: [-1168,-7655], look: [-1159,-7654]}}},
   {id: 'yuejiang', place: 'yuejiang', title: 'Yuejiang Tower', at: {core: {at: [-3880, -6009], look: [-4008, -6009]}}},
   {id: 'mochou', place: 'mochou', title: 'Mochou Lake', at: {core: {at: [-2578, 134], look: [-2500, 400]}}},
   {id: 'zijin', place: 'zijin', title: 'Toutuo Ridge', at: {core: {at: [5048, -3376], look: [5038, -3410]}}},
@@ -92,12 +94,15 @@ export function createPostcardMarkers({world, scene, spawnOf}) {
       let near = null;
       for (const v of views) {
         const d = Math.hypot(v.feet[0] - body.x, v.feet[2] - body.z);
-        v.sprite.visible = d < SEE;
+        // Once in range the camera prompt takes over. The sprite would
+        // otherwise sit between a third-person camera and the traveller.
+        if (d < NEAR && (!near || d < near.d)) near = {view: v, d};
+        v.sprite.visible = d >= NEAR && d < SEE;
         if (!v.sprite.visible) continue;
         v.sprite.position.y = v.base + Math.sin(t * 1.4 + v.feet[0]) * .08;
         v.sprite.material.map = keptIds.has(v.pc.id) ? kept : fresh;
-        v.sprite.material.opacity = 1 - THREE.MathUtils.smoothstep(d, SEE * .55, SEE);
-        if (d < NEAR && (!near || d < near.d)) near = {view: v, d};
+        v.sprite.material.opacity = THREE.MathUtils.smoothstep(d, NEAR, NEAR+3) *
+          (1 - THREE.MathUtils.smoothstep(d, SEE * .55, SEE));
       }
       return near?.view || null;
     },

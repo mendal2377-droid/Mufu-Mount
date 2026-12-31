@@ -8,7 +8,8 @@ await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 
 await page.goto(`http://localhost:${process.env.PORT || 4191}/`, { waitUntil: "domcontentloaded", timeout: 120000 });
 await page.waitForFunction(() => window.__mufu?.city?.active !== undefined, null, { timeout: 180000 });
 await page.evaluate(() => { window.__mufu.paused = true; window.__mufu.city.enter("zifeng"); });
-await page.waitForFunction(() => window.__mufu.city.world?.id === "core", null, { timeout: 600000 });
+// Progressive loading publishes the walkable world before its buses are ready.
+await page.waitForFunction(() => window.__mufu.city.world?.id === "core" && !!window.__mufu.city.world.transit, null, { timeout: 600000 });
 const fail = (m) => { console.log("FAIL", m, errors.slice(0, 3)); process.exit(1); };
 // Stand at Gulou Hospital's stop, on Bus 34's first run.
 await page.evaluate(() => {

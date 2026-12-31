@@ -6,6 +6,10 @@ import * as THREE from 'three';
 const box=new THREE.BoxGeometry();
 const walls=new WeakMap();
 const tints=new Map();
+// Fitting a tile is synchronous. Reuse the staging buffers across tiles,
+// then copy only the populated prefix into each independent scene object.
+let poses=new Float32Array(2048*16), shades=new Float32Array(2048*3);
+const pose=new THREE.Matrix4(), corner=new THREE.Vector3();
 // The export and its world transforms are immutable. Decode the bottom
 // edges once per tile instead of walking every triangle every 32 metres.
 export function indexFronts(mesh) {
@@ -41,7 +45,8 @@ export function indexFronts(mesh) {
 export function streetFronts(mesh, material, eye) {
   const edges=walls.get(mesh) || indexFronts(mesh);
   if(!edges) return;
-  const parts=[],panels=[],ranges=[];
+  const panels=[],ranges=[];
+  let count=0;
   for(const {a,b,x,z,base,top,length,style} of edges){
     // An 800 m tile can hold fifteen thousand trim pieces. Only fit walls
     // within the walking neighbourhood, including walls spanning its edge.
@@ -52,14 +57,21 @@ export function streetFronts(mesh, material, eye) {
     // Leave the full 32 m refit distance plus the canopy overhang.
     if(eye && (eye.z-a.z)*x-(eye.x-a.x)*z < -35) continue;
     const bounds=new THREE.Box3();
-    ranges.push({start:parts.length/9,bounds,visible:true});
+    ranges.push({start:count,bounds,visible:true});
     function add(u,h,depth,w,height,d,tint) {
       const cx=a.x+x*u-z*depth,cy=base+h,cz=a.z+z*u+x*depth;
-      parts.push(cx,cy,cz,x,z,w,height,d,tint);
+      if(count*16===poses.length){
+        const p=new Float32Array(poses.length*2), s=new Float32Array(shades.length*2);
+        p.set(poses);s.set(shades);poses=p;shades=s;
+      }
+      pose.set(x*w,0,-z*d,cx, 0,height,0,cy, z*w,0,x*d,cz, 0,0,0,1).toArray(poses,count*16);
+      if(!tints.has(tint)) tints.set(tint,new THREE.Color(tint));
+      tints.get(tint).toArray(shades,count*3);
+      count++;
       // Bound the rotated boxes themselves, including overhanging rails.
       const dx=(Math.abs(x*w)+Math.abs(z*d))*.5,dz=(Math.abs(z*w)+Math.abs(x*d))*.5;
-      bounds.expandByPoint({x:cx-dx,y:cy-height*.5,z:cz-dz});
-      bounds.expandByPoint({x:cx+dx,y:cy+height*.5,z:cz+dz});
+      bounds.expandByPoint(corner.set(cx-dx,cy-height*.5,cz-dz));
+      bounds.expandByPoint(corner.set(cx+dx,cy+height*.5,cz+dz));
     }
     const office=style>.3, mid=length*.5;
     const seed=Math.floor(Math.abs(a.x*.33+a.z*.17));
@@ -88,7 +100,8 @@ export function streetFronts(mesh, material, eye) {
         const start=(side ? mid+2 : 0)+i*width;
         panels.push({a:a.clone(),x,z,start,base,w:width,style:(offset+i+side*bays)%6});
         add(start+.06,1.8,.12,.17,3.55,.38,0xc0ad8e);
-        add(start+width/2,.27,.15,width,.28,.36,0x645747);
+        // Carry the plinth below sloping pavement without moving the sill.
+        add(start+width/2,-.14,.15,width,1.10,.36,0x645747);
         add(start+width/2,2.77,.25,width,.09,.55,0x394641);
       }
       panels.push({a:a.clone(),x,z,start:mid-1.5,base,w:3,style:offset%6,transom:true});
@@ -128,15 +141,26 @@ export function streetFronts(mesh, material, eye) {
         const u=bay(office && i===core?(i+1)%bayCount:i), w=pitch-.55;
         add(u,h,.67,w+.2,.23,1.56,0xe7d6b8);
         add(u,h+.99,1.38,w,.09,.11,iron);
-        add(u,h+.49,1.34,w,.65,.09,clay);
+        // Leave a view through the rail, with a solid kickboard below.
+        add(u,h+.21,1.34,w,.21,.09,clay);
+        for(let j=-2;j<=2;j++)add(u+j*w/6,h+.62,1.35,.063,.71,.08,iron);
         for(const side of [-1,1]){
           add(u+side*w*.49,h+.56,1.36,.095,.98,.095,iron);
           add(u+side*w*.49,h+.99,.69,.095,.09,1.36,iron);
         }
-        const pot=u+(storey%2?1:-1)*w*.19;
-        add(pot,h+.62,1.02,w*.5,.95,.58,0x88593f);
-        add(pot,h+1.19,1.04,w*.54,.41,.71,0x507548);
-        add(pot-w*.1,h+1.48,1,w*.22,.37,.58,0x8ba352);
+        const side=(seed+storey)%2?1:-1, pot=u+side*w*.21;
+        add(pot,h+.76,1.44,w*.47,.38,.45,clay);
+        add(pot,h+1.06,1.44,w*.51,.26,.51,0x527645);
+        for(let j=-1;j<=1;j++){
+          const tall=(seed+storey+j)%3===0;
+          add(pot+j*w*.15,h+(tall?1.34:1.21),1.42,w*.13,tall ? .48 : .25,.4,tall?0x759451:0xa4b45c);
+        }
+        if((seed+storey)%3!==1){
+          // Sunshade and contrasting valance over the unplanted half.
+          const shade=u-side*w*.20;
+          add(shade,h+2.42,.85,w*.54,.12,1.7,0xffe0aa);
+          add(shade,h+2.25,1.64,w*.54,.26,.09,clay);
+        }
       }
     }
     if(office && top>16) {
@@ -171,18 +195,10 @@ export function streetFronts(mesh, material, eye) {
       }
     }
   }
-  if(!parts.length) return;
-  const batch=new THREE.InstancedMesh(box,material,parts.length/9);
-  // The wall tangent and its perpendicular are already the rotated axes.
-  // Write the scaled basis directly, avoiding a quaternion per ornament.
-  const matrix=new THREE.Matrix4();
-  for(let i=0;i<parts.length;i+=9){
-    const x=parts[i+3],z=parts[i+4],w=parts[i+5],h=parts[i+6],d=parts[i+7],rgb=parts[i+8];
-    matrix.set(x*w,0,-z*d,parts[i], 0,h,0,parts[i+1], z*w,0,x*d,parts[i+2], 0,0,0,1);
-    if(!tints.has(rgb)) tints.set(rgb,new THREE.Color(rgb));
-    batch.setMatrixAt(i/9,matrix);
-    batch.setColorAt(i/9,tints.get(rgb));
-  }
+  if(!count) return;
+  const batch=new THREE.InstancedMesh(box,material,count);
+  batch.instanceMatrix.array.set(poses.subarray(0,count*16));
+  batch.instanceColor=new THREE.InstancedBufferAttribute(shades.slice(0,count*3),3);
   batch.name='Street entrances'; batch.receiveShadow=true;
   if(panels.length) batch.add(displays(panels));
   if(batch.count>256 && ranges.length>1) fitView(batch,ranges);

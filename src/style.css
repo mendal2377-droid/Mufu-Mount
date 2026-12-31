@@ -1392,6 +1392,7 @@ body.flying #game-lanterns { opacity: .35; }
 #journeys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .journey-card { padding: 13px 15px 11px; border-radius: 12px; background: #274539; border: 1px solid #ffffff1c; }
 .journey-card.made { border-color: #e9c77a99; background: #2e4d3c; }
+.journey-card button { margin-top: 10px; padding: 8px 12px; background: #ffe1a8; color: #19372c; border: 0; border-radius: 8px; cursor: pointer; }
 .journey-card b { display: block; font: 600 17px/1.25 Georgia, serif; }
 .journey-card.made b::after { content: " \2713"; color: #ffcb7d; }
 .journey-card b small { font: 400 12px "Songti SC", "SimSun", "Noto Serif CJK SC", serif; color: #a9c0b2; letter-spacing: .08em; }

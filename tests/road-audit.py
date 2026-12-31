@@ -1,6 +1,9 @@
 """Road audit for Tiny Nanjing: is every carriageway open?
 
     python -P tests/road-audit.py [core]
+    python -P tests/road-audit.py core --runtime
+
+The optional second pass includes road repairs added at load time.
 
 Walks every OSM vehicle road in research/<world>/data/features.json along its centreline, every
 5 m, and looks the point up in the exported walk grid (public/scenes/<world>/walk.bin):
@@ -17,6 +20,7 @@ ground) is caught here instead of by riding into it.
 import json
 import math
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,6 +31,21 @@ ROADS = {'trunk', 'primary', 'secondary', 'tertiary', 'residential', 'unclassifi
 
 meta = json.loads((ROOT / 'public' / 'scenes' / WORLD / 'scene.json').read_text(encoding='utf-8'))
 raw = (ROOT / 'public' / 'scenes' / WORLD / 'walk.bin').read_bytes()
+runtime = '--runtime' in sys.argv
+if runtime:
+    if WORLD != 'core':
+        raise ValueError('Runtime road overlays apply only to core')
+    raw = subprocess.check_output(['node', '--input-type=module', '-e', """
+        import {readFileSync} from 'node:fs';
+        import {restoreJinjiang} from './src/jinjiang-road.js';
+        import {restoreDongjing} from './src/dongjing-road.js';
+        const {walk} = JSON.parse(readFileSync('public/scenes/core/scene.json'));
+        const buf = readFileSync(0);
+        const heights = new Int16Array(buf.buffer, buf.byteOffset, buf.length/2);
+        restoreJinjiang(walk, heights);
+        restoreDongjing(walk, heights);
+        process.stdout.write(buf);
+    """], input=raw, cwd=ROOT)
 H = struct.unpack(f'<{len(raw) // 2}h', raw)
 feats = json.loads((ROOT / 'research' / WORLD / 'data' / 'features.json').read_text(encoding='utf-8'))
 NO = meta['walk']['noWalk']
@@ -71,7 +90,8 @@ for w in feats['ways'] + feats['bridges']:
         stretches.append((len(run) * 5, w['id'], t.get('name', ''), kind, run[0], run[-1]))
 
 # The blocked spots, for tools/road-blockers.py to name what stands on them (in Blender).
-out = ROOT / 'test-results' / f'road-blocks-{WORLD}.json'
+suffix = '-runtime' if runtime else ''
+out = ROOT / 'test-results' / f'road-blocks-{WORLD}{suffix}.json'
 out.parent.mkdir(exist_ok=True)
 out.write_text(json.dumps([{'metres': m, 'way': wid, 'name': name, 'kind': kind, 'at': [round(a[0], 1), round(a[1], 1)]}
                            for m, wid, name, kind, a, _ in sorted(stretches, reverse=True)], ensure_ascii=False), encoding='utf-8')

@@ -4,6 +4,25 @@ import * as THREE from 'three';
 import {indexFronts,streetFronts} from '../src/street-fronts.js';
 import {displayGeometry} from '../src/shop-windows.js';
 
+test('large frontage batches keep their own colours and transforms across refits',()=>{
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute([0,28,0,0,0,0,30,0,0],3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute([0,-27,0,1,30,1],2));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(new Array(12).fill(.2),4));
+  g.setIndex(Array.from({length:240},(_,i)=>i%3));
+  const wall=new THREE.Mesh(g),eye=new THREE.Vector3(15,1,8);
+  const batch=streetFronts(wall,new THREE.MeshBasicMaterial(),eye);
+  assert.ok(batch.count>2048);
+  const matrices=batch.instanceMatrix.array.slice(), colours=batch.instanceColor.array.slice();
+  wall.position.x=17;
+  wall.updateMatrixWorld();
+  indexFronts(wall);
+  const next=streetFronts(wall,batch.material,eye);
+  assert.notEqual(next.instanceMatrix.array[12],matrices[12]);
+  assert.deepEqual(batch.instanceMatrix.array,matrices);
+  assert.deepEqual(batch.instanceColor.array,colours);
+});
+
 test('street view restores hidden wall transforms and colours after a turn',()=>{
   const geometry=new THREE.BufferGeometry(),positions=[],uv=[],indices=[];
   for(let i=0;i<12;i++){

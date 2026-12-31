@@ -53,7 +53,7 @@ PINYIN = {
     '大行宫东': 'Daxinggong East', '大行宫西': 'Daxinggong West', '山西路': 'Shanxi Lu', '新街口东': 'Xinjiekou East',
     '新街口东站': 'Xinjiekou East', '新街口北站': 'Xinjiekou North', '明故宫东': 'Ming Palace East', '明故宫西': 'Ming Palace West',
     '玄武湖公园': 'Xuanwu Lake Park', '玄武门地铁站南': 'Xuanwumen Station South', '珠江路': 'Zhujiang Lu', '珠江路南站': 'Zhujiang Lu South',
-    '珠江路南站;赛百味': 'Zhujiang Lu South', '萨家湾': 'Sajiawan', '虹桥': 'Hongqiao', '西流湾公园': 'Xiliuwan Park',
+    '萨家湾': 'Sajiawan', '虹桥': 'Hongqiao', '西流湾公园': 'Xiliuwan Park',
     '长江路': 'Changjiang Lu', '鼓楼北站': 'Gulou North', '鼓楼医院': 'Gulou Hospital',
     # East over Purple Mountain (the map widened on 3 Nov 2026).
     '苜蓿园': 'Muxuyuan', '钟灵街': 'Zhonglingjie', '蒋王庙': 'Jiangwangmiao', '王家湾': 'Wangjiawan',
@@ -238,7 +238,12 @@ def main():
             line = max(parts, key=lambda q: sum(math.dist(a, b) for a, b in zip(q, q[1:])))
         length = sum(math.dist(a, b) for a, b in zip(line, line[1:]))
         stops, seen = [], set()
+        # One call per direction. transit.js projects the chosen stop onto
+        # both kerbs, so the two old platform names would each add a dwell.
+        south = {1560705286, 1742203694, 13651195661}
         for n in stations if route == 'subway' else bus_stops:
+            if route == 'bus' and ref in ('1', '25', '34') and n['id'] in south and n['id'] != 13651195661:
+                continue
             p = xy(n['lat'], n['lon'])
             s, off = project(line, p)
             label = n['tags'].get('name', '')

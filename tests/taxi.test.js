@@ -63,3 +63,27 @@ test('The core city: a drive from Xinjiekou to the Drum Tower on the mapped road
   const straight = Math.hypot(-460 + 644, -150 + 2312);
   assert.ok(r.length > straight && r.length < straight * 1.6, `${r.length} m against ${straight} m straight`);
 });
+
+test('Road validation checks reverse one-way lanes and rejects gaps in either direction',()=>{
+  const ways=[{pts:[[0,0],[40,0],[80,0]],road:true,oneway:-1}];
+  const car=buildGraph(ways,{link:0,carCheck:(x,z,u)=>Math.min(x,u)>0});
+  assert.equal(shortest(car,2,0,{car:true}),null);
+  assert.ok(shortest(car,2,1,{car:true}));
+  assert.equal(shortest(car,1,2,{car:true}),null);
+  const foot=buildGraph(ways,{link:0,walkCheck:(x,z,u)=>Math.max(x,u)<80});
+  assert.equal(shortest(foot,2,0),null);
+  assert.equal(shortest(foot,0,2),null);
+  assert.ok(shortest(foot,0,1));
+  assert.ok(shortest(foot,1,0));
+});
+
+test('Zhujiang Road South has one call per bus line before the two kerbs are projected',()=>{
+  const {lines}=JSON.parse(readFileSync('public/scenes/core/transit.json','utf8'));
+  for(const id of ['bus-1','bus-25','bus-34']){
+    const line=lines.find(l=>l.id===id);
+    const south=line.stops.filter(stop=>stop.name.includes('珠江路南'));
+    assert.deepEqual(south.map(s=>s.name),['中山路·珠江路南']);
+    assert.equal(south[0].en,'Zhongshan Rd · Zhujiang Rd South');
+    assert.ok(line.stops.every(s=>!s.name.includes(';')));
+  }
+});

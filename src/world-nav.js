@@ -38,7 +38,19 @@ export async function createWorldNav({world, toast = () => {}}) {
   };
   const carGraph = buildGraph(waysFrom(streets, null), {drivable, carCheck});
   let walkGraph = null;
-  const graphFor = (car) => car ? carGraph : (walkGraph ||= buildGraph(waysFrom(streets, paths), {drivable}));
+  // OSM continues past the built edge at Jinjiang Road. Allow small
+  // interruptions from trees and kerbs, but never a long void in the grid.
+  const walkCheck = (x0,z0,x1,z1) => {
+    const length = Math.hypot(x1-x0,z1-z0);
+    const n = Math.max(1,Math.ceil(length/4));
+    let gap = 0;
+    for(let i=0;i<=n;i++){
+      if(g.height(x0+(x1-x0)*i/n,z0+(z1-z0)*i/n)!==null) gap=0;
+      else if((gap+=length/n)>12) return false;
+    }
+    return true;
+  };
+  const graphFor = (car) => car ? carGraph : (walkGraph ||= buildGraph(waysFrom(streets, paths), {drivable,walkCheck}));
 
   // Roads and paths for drawing, by 100 m cell: [x0, z0, x1, z1, width, isPath].
   const cells = new Map();
@@ -57,13 +69,24 @@ export async function createWorldNav({world, toast = () => {}}) {
   let checkAt = 0;
   function plan(tx, tz, {label = 'Waypoint', car = world.vehicle === 'car'} = {}) {
     const gr = graphFor(car), b = world.body;
-    const a = nearestNode(gr, b.x, b.z, {car, radius: 150}), e = nearestNode(gr, tx, tz, {car, radius: 300});
+    const skip = i => !gr.out[i].length || g.height(gr.x[i],gr.z[i])===null;
+    const a = nearestNode(gr, b.x, b.z, {car, radius: 150, skip:i=>skip(i) ||
+      !walkCheck(b.x,b.z,gr.x[i],gr.z[i])}), e = nearestNode(gr, tx, tz, {car, radius: 300, skip});
     // A goal the ways do not reach (in the lake, a courtyard): the nearest point they do.
     let r = shortest(gr, a, e, {car});
-    if (!r && a !== null) r = shortest(gr, a, nearestReachable(gr, a, tx, tz, {car}), {car});
+    if (!r && a !== null) r = shortest(gr, a, nearestReachable(gr, a, tx, tz, {car,skip}), {car});
+    if (!r && (g.height(tx,tz)===null || !walkCheck(b.x,b.z,tx,tz))) {
+      route=null;
+      toast('No continuous route here. Try a nearby street.');
+      return null;
+    }
     if (!r) { route = {pts: [[b.x, b.z], [tx, tz]], length: Math.hypot(tx - b.x, tz - b.z), target: [tx, tz], label, car, straight: true}; return route; }
     const pts = [[b.x, b.z], ...r.pts], lanes = [r.lanes[0] ?? 0, ...r.lanes];
-    if (Math.hypot(tx - r.pts.at(-1)[0], tz - r.pts.at(-1)[1]) > 3) { pts.push([tx, tz]); lanes.push(0); }
+    const end=r.pts.at(-1);
+    if(g.height(tx,tz)===null || !walkCheck(...end,tx,tz)){
+      [tx,tz]=end;
+      toast('Directions end at the nearest reachable point.');
+    } else if (Math.hypot(tx-end[0],tz-end[1])>3) { pts.push([tx, tz]); lanes.push(0); }
     route = {pts, lanes, length: r.length + Math.hypot(r.pts[0][0] - b.x, r.pts[0][1] - b.z), target: [tx, tz], label, car, straight: false};
     return route;
   }
@@ -344,7 +367,11 @@ export async function createWorldNav({world, toast = () => {}}) {
         checkAt = t;
         const b = world.body;
         if (Math.hypot(b.x - route.target[0], b.z - route.target[1]) < 15 && !route.keep) { toast(`Arrived · ${route.label}`); route = null; }
-        else if (offRoute(route.pts, b.x, b.z).d > OFF) { const keep = route.keep; plan(route.target[0], route.target[1], {label: route.label, car: world.vehicle === 'car'}).keep = keep; }
+        else if (offRoute(route.pts, b.x, b.z).d > OFF) {
+          const keep = route.keep;
+          const next = plan(...route.target, {label: route.label, car: world.vehicle === 'car'});
+          if (next) next.keep = keep;
+        }
       }
       drawChevrons(t);
       drawMini();
